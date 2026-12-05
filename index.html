@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="gu" data-theme="sepia">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#F4ECD8" />
+  <meta name="description" content="ટોપિક પ્રમાણે કથા તૈયારી અને વાંચન માટે ઓફલાઇન વેબ એપ (સેપિયા થીમ)" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="ટોપિક કથા" />
+
+  <title>ટોપિક કથા — Katha Library</title>
+
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Gujarati:wght@400;500;600;700&family=Noto+Serif+Gujarati:wght@400;600;700&display=swap" rel="stylesheet" />
+
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell" id="appShell">
+    <!-- Mobile Sidebar Backdrop -->
+    <div class="sidebar-backdrop" id="sidebarBackdrop" aria-hidden="true"></div>
+
+    <!-- Sidebar -->
+    <aside class="sidebar" id="sidebar" aria-label="ટોપિક સૂચિ">
+      <div class="sidebar-header">
+        <div class="brand">
+          <div class="brand-icon" aria-hidden="true">ॐ</div>
+          <div class="brand-text">
+            <h1>ટોપિક કથા</h1>
+            <span class="brand-subtitle">કથા સંગ્રહ અને તૈયારી</span>
+          </div>
+        </div>
+        <button class="icon-btn mobile-only" id="closeSidebarBtn" aria-label="મેનુ બંધ કરો" title="બંધ કરો">
+          ✕
+        </button>
+      </div>
+
+      <div class="sidebar-search">
+        <div class="search-box">
+          <span class="search-icon" aria-hidden="true">🔍</span>
+          <input
+            type="search"
+            id="searchInput"
+            placeholder="ટોપિક કે શબ્દ શોધો..."
+            autocomplete="off"
+            aria-label="ટોપિક શોધો"
+          />
+          <button class="clear-search-btn" id="clearSearchBtn" hidden aria-label="શોધ સાફ કરો">✕</button>
+        </div>
+      </div>
+
+      <div class="category-bar" id="categoryBar" role="tablist" aria-label="વિભાગો">
+        <!-- Populated dynamically -->
+      </div>
+
+      <div class="topic-list-meta">
+        <span id="topicCountLabel">0 ટોપિક</span>
+        <button class="text-btn" id="bookmarkFilterBtn" aria-pressed="false" title="ફક્ત બુકમાર્ક કરેલા ટોપિક">
+          ☆ બુકમાર્ક
+        </button>
+      </div>
+
+      <nav class="topic-list" id="topicList" aria-label="ટોપિક્સ">
+        <!-- Populated dynamically -->
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="sync-card" id="syncCard">
+          <div class="sync-status-row">
+            <span class="status-dot" id="statusDot"></span>
+            <span class="status-text" id="statusText">તપાસી રહ્યું છે...</span>
+          </div>
+          <button class="btn-secondary btn-sm" id="syncNowBtn" title="નવા ટોપિક સિંક કરો">
+            ↻ સિંક કરો
+          </button>
+        </div>
+        <div class="last-sync-time" id="lastSyncTime"></div>
+      </div>
+    </aside>
+
+    <!-- Main Content -->
+    <main class="main-area">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="icon-btn" id="menuToggleBtn" aria-label="મેનુ ખોલો" title="ટોપિક સૂચિ">
+            ☰
+          </button>
+          <div class="breadcrumb" id="breadcrumb">ટોપિક પસંદ કરો</div>
+        </div>
+
+        <div class="topbar-actions">
+          <button class="btn-accent btn-sm" id="installAppBtn" hidden title="આ વેબ એપને ડિવાઇસમાં ઇન્સ્ટોલ કરો">
+            ⬇ એપ ઇન્સ્ટોલ કરો
+          </button>
+
+          <div class="font-controls" role="group" aria-label="ફોન્ટ સાઇઝ">
+            <button class="icon-btn" id="fontDecreaseBtn" title="અક્ષર નાના કરો" aria-label="અક્ષર નાના કરો">A-</button>
+            <button class="icon-btn" id="fontIncreaseBtn" title="અક્ષર મોટા કરો" aria-label="અક્ષર મોટા કરો">A+</button>
+          </div>
+
+          <button class="icon-btn" id="kathaModeBtn" title="કથા મોડ (ફુલ સ્ક્રીન અને સ્ક્રીન ચાલુ રાખો)" aria-pressed="false">
+            📖
+          </button>
+
+          <button class="icon-btn" id="themeToggleBtn" title="સેપિયા / નાઇટ સેપિયા બદલો" aria-label="થીમ બદલો">
+            ◐
+          </button>
+
+          <button class="icon-btn" id="newNoteBtn" title="નવી સ્થાનિક નોંધ બનાવો" aria-label="નવી નોંધ">
+            ＋
+          </button>
+        </div>
+      </header>
+
+      <div class="reader-scroll" id="readerScroll">
+        <!-- Welcome / Empty State -->
+        <section class="welcome-view" id="welcomeView">
+          <div class="welcome-card">
+            <div class="welcome-emblem">🪷</div>
+            <h2>જય સ્વામિનારાયણ</h2>
+            <p class="welcome-desc">
+              આ વેબ એપમાં તમારા બધા કથાના ટોપિક્સ વિષય મુજબ સચવાયેલા છે.
+              એકવાર ઓનલાઇન સિંક થયા પછી તમે <strong>ઇન્ટરનેટ વગર (ઓફલાઇન)</strong> પણ બધા ટોપિક વાંચી અને શોધી શકો છો.
+            </p>
+            <div class="welcome-stats" id="welcomeStats"></div>
+            <div class="welcome-actions">
+              <button class="btn-primary" id="openFirstTopicBtn">પહેલો ટોપિક વાંચો</button>
+              <button class="btn-secondary" id="welcomeInstallBtn" hidden>એપ ઇન્સ્ટોલ કરો</button>
+            </div>
+          </div>
+
+          <div class="recent-section" id="recentSection" hidden>
+            <h3>ઝડપી પસંદગી</h3>
+            <div class="topic-cards-grid" id="topicCardsGrid"></div>
+          </div>
+        </section>
+
+        <!-- Article Reader View -->
+        <article class="article-view" id="articleView" hidden>
+          <header class="article-header">
+            <div class="article-meta-top">
+              <span class="category-badge" id="articleCategory">વિભાગ</span>
+              <span class="file-type-badge" id="articleFormat">.md</span>
+              <span class="reading-time" id="articleReadTime"></span>
+            </div>
+            <h1 class="article-title" id="articleTitle"></h1>
+            <div class="article-meta-bottom">
+              <span id="articleSource"></span>
+              <span id="articleDate"></span>
+              <div class="article-toolbar">
+                <button class="text-btn" id="articleBookmarkBtn" aria-pressed="false">☆ બુકમાર્ક</button>
+                <button class="text-btn" id="articleTocToggleBtn" hidden>≡ વિષયસૂચિ</button>
+              </div>
+            </div>
+            <div class="article-tags" id="articleTags"></div>
+          </header>
+
+          <nav class="toc-box" id="tocBox" hidden aria-label="લેખ વિષયસૂચિ">
+            <div class="toc-title">મુખ્ય મુદ્દાઓ</div>
+            <ul id="tocList"></ul>
+          </nav>
+
+          <div class="article-body" id="articleBody"></div>
+
+          <footer class="article-footer">
+            <button class="nav-topic-btn" id="prevTopicBtn" hidden>
+              <span class="nav-label">← પાછલો ટોપિક</span>
+              <span class="nav-title" id="prevTopicTitle"></span>
+            </button>
+            <button class="nav-topic-btn nav-next" id="nextTopicBtn" hidden>
+              <span class="nav-label">આગલો ટોપિક →</span>
+              <span class="nav-title" id="nextTopicTitle"></span>
+            </button>
+          </footer>
+        </article>
+      </div>
+    </main>
+  </div>
+
+  <!-- Local Draft / Quick Note Modal -->
+  <dialog class="modal" id="noteModal" aria-labelledby="noteModalTitle">
+    <form method="dialog" class="modal-card" id="noteForm">
+      <div class="modal-header">
+        <h2 id="noteModalTitle">નવી કથા નોંધ (ઓફલાઇન ડ્રાફ્ટ)</h2>
+        <button type="button" class="icon-btn" id="closeNoteModalBtn" aria-label="બંધ કરો">✕</button>
+      </div>
+      <div class="modal-body">
+        <label class="field">
+          <span>ટોપિકનું શીર્ષક</span>
+          <input type="text" id="noteTitleInput" required placeholder="દા.ત. સત્સંગનો મહિમા" />
+        </label>
+        <div class="field-row">
+          <label class="field">
+            <span>વિભાગ (Category)</span>
+            <input type="text" id="noteCategoryInput" value="મારી નોંધ" placeholder="દા.ત. ભક્તિ, સત્સંગ" />
+          </label>
+          <label class="field">
+            <span>સંદર્ભ / સ્ત્રોત</span>
+            <input type="text" id="noteSourceInput" placeholder="દા.ત. વચનામૃત ગ.પ્ર. ૧" />
+          </label>
+        </div>
+        <label class="field">
+          <span>કથાની વિગત (Markdown અથવા સાદું લખાણ)</span>
+          <textarea id="noteContentInput" rows="10" required placeholder="# મુખ્ય મુદ્દો&#10;&#10;> શ્લોક કે વચનામૃત...&#10;&#10;- મુદ્દો ૧&#10;- મુદ્દો ૨"></textarea>
+        </label>
+        <p class="modal-hint">
+          આ નોંધ તમારા બ્રાઉઝરમાં ઓફલાઇન સેવ થશે. તમે તેને <code>.md</code> ફાઇલ તરીકે ડાઉનલોડ કરીને GitHub પર પણ અપલોડ કરી શકો છો.
+        </p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn-secondary" id="downloadNoteBtn">⬇ .md ડાઉનલોડ</button>
+        <button type="submit" class="btn-primary">સેવ કરો</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Toast Notification -->
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="./app.js" type="module"></script>
+</body>
+</html>
