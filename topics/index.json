@@ -1,43 +1,19 @@
 {
-  "generatedAt": "2026-12-05T07:07:47Z",
+  "generatedAt": "2026-12-05T07:30:07Z",
   "topics": [
     {
-      "id": "bhakti/navdha-bhakti",
-      "title": "નવધા ભક્તિ અને પ્રેમલક્ષણા ભક્તિ",
-      "category": "ભક્તિ",
-      "source": "શ્રીમદ્ ભાગવત / વચનામૃત",
-      "date": "2026-12-05",
+      "id": "સદાચાર",
+      "title": "સદાચાર: બાહ્ય અને આંતરિક",
       "tags": [
-        "ભક્તિ",
-        "સેવા",
-        "સ્મરણ"
+        "સદાચાર",
+        "સદ્ભાવ",
+        "પૂર્વગ્રહ",
+        "દુર્ભાવ",
+        "બ્રહ્મચર્ય",
+        "શિબિર"
       ],
-      "path": "./topics/bhakti/navdha-bhakti.md",
-      "updatedAt": "0158e4cff4d8"
-    },
-    {
-      "id": "niyam/agna-upasana-sample",
-      "title": "આજ્ઞા અને ઉપાસના",
-      "category": "niyam",
-      "source": "",
-      "date": "",
-      "tags": [],
-      "path": "./topics/niyam/agna-upasana-sample.txt",
-      "updatedAt": "5d2dd47c2654"
-    },
-    {
-      "id": "satsang/satsang-no-mahima",
-      "title": "સત્સંગનો મહિમા",
-      "category": "સત્સંગ",
-      "source": "વચનામૃત ગઢડા પ્રથમ ૫૪ / સ્વામીની વાતો",
-      "date": "2026-12-05",
-      "tags": [
-        "સત્સંગ",
-        "મહિમા",
-        "ભક્તિ"
-      ],
-      "path": "./topics/satsang/satsang-no-mahima.md",
-      "updatedAt": "3b8b0474bad4"
+      "path": "./topics/સદાચાર.md",
+      "updatedAt": "f93402deef98"
     }
   ]
 }

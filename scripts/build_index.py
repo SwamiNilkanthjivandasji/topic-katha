@@ -52,16 +52,12 @@ def main():
             (ln.strip("# ").strip() for ln in body.splitlines() if ln.strip()),
             path.stem,
         )
-        default_category = rel.parts[0] if len(rel.parts) > 1 else "સામાન્ય"
         content_hash = hashlib.sha256(raw.encode("utf-8")).hexdigest()[:12]
 
         items.append(
             {
                 "id": topic_id,
                 "title": meta.get("title") or first_line,
-                "category": meta.get("category") or default_category,
-                "source": meta.get("source", ""),
-                "date": meta.get("date", ""),
                 "tags": meta.get("tags", []),
                 "path": f"./topics/{rel.as_posix()}",
                 "updatedAt": content_hash,

@@ -91,11 +91,6 @@
           </button>
         </div>
 
-        <!-- Category Filter -->
-        <div class="filter-row">
-          <div class="category-bar" id="categoryBar" role="tablist" aria-label="વિભાગો"></div>
-        </div>
-
         <!-- Tag Filter Strip (only shown when tags exist) -->
         <div class="tag-filter-row" id="tagFilterRow" hidden>
           <span class="tag-filter-label">ટેગ્સ:</span>
@@ -103,7 +98,7 @@
         </div>
 
         <div class="list-summary-bar">
-          <span id="topicCountLabel">0 ટોપિક (આલ્ફાબેટિક ક્રમ)</span>
+          <span id="topicCountLabel">0 ટોપિક</span>
           <span class="last-sync-text" id="lastSyncTime"></span>
         </div>
       </div>
@@ -118,21 +113,14 @@
     <main class="reader-scroll" id="readerScroll" hidden>
       <article class="article-view" id="articleView">
         <header class="article-header">
-          <div class="article-meta-top">
-            <span class="category-badge" id="articleCategory">વિભાગ</span>
-            <span class="file-type-badge" id="articleFormat">.md</span>
-            <span class="reading-time" id="articleReadTime"></span>
-          </div>
           <h1 class="article-title" id="articleTitle"></h1>
           <div class="article-meta-bottom">
-            <span id="articleSource"></span>
-            <span id="articleDate"></span>
+            <div class="article-tags" id="articleTags"></div>
             <div class="article-toolbar">
               <button class="text-btn" id="articleBookmarkBtn" aria-pressed="false">☆ બુકમાર્ક</button>
               <button class="text-btn" id="articleTocToggleBtn" hidden>≡ વિષયસૂચિ</button>
             </div>
           </div>
-          <div class="article-tags" id="articleTags"></div>
         </header>
 
         <nav class="toc-box" id="tocBox" hidden aria-label="લેખ વિષયસૂચિ">
@@ -168,16 +156,10 @@
           <span>ટોપિકનું શીર્ષક</span>
           <input type="text" id="noteTitleInput" required placeholder="દા.ત. સત્સંગનો મહિમા" />
         </label>
-        <div class="field-row">
-          <label class="field">
-            <span>વિભાગ (Category)</span>
-            <input type="text" id="noteCategoryInput" value="મારી નોંધ" placeholder="દા.ત. ભક્તિ, સત્સંગ" />
-          </label>
-          <label class="field">
-            <span>સંદર્ભ / સ્ત્રોત</span>
-            <input type="text" id="noteSourceInput" placeholder="દા.ત. વચનામૃત ગ.પ્ર. ૧" />
-          </label>
-        </div>
+        <label class="field">
+          <span>ટેગ્સ (અલ્પવિરામથી અલગ લખો)</span>
+          <input type="text" id="noteTagsInput" placeholder="દા.ત. સત્સંગ, ભક્તિ" />
+        </label>
         <label class="field">
           <span>કથાની વિગત (Markdown અથવા સાદું લખાણ)</span>
           <textarea id="noteContentInput" rows="10" required placeholder="# મુખ્ય મુદ્દો&#10;&#10;> શ્લોક કે વચનામૃત...&#10;&#10;- મુદ્દો ૧&#10;- મુદ્દો ૨"></textarea>

@@ -23,7 +23,6 @@ const state = {
   topics: [],
   filteredTopics: [],
   activeTopicId: null,
-  activeCategory: 'બધા',
   activeTag: '',
   searchQuery: '',
   onlyBookmarks: false,
@@ -55,7 +54,6 @@ const el = {
   searchInput: document.getElementById('searchInput'),
   clearSearchBtn: document.getElementById('clearSearchBtn'),
   bookmarkFilterBtn: document.getElementById('bookmarkFilterBtn'),
-  categoryBar: document.getElementById('categoryBar'),
   tagFilterRow: document.getElementById('tagFilterRow'),
   tagBar: document.getElementById('tagBar'),
   topicCountLabel: document.getElementById('topicCountLabel'),
@@ -64,12 +62,7 @@ const el = {
 
   readerScroll: document.getElementById('readerScroll'),
   articleView: document.getElementById('articleView'),
-  articleCategory: document.getElementById('articleCategory'),
-  articleFormat: document.getElementById('articleFormat'),
-  articleReadTime: document.getElementById('articleReadTime'),
   articleTitle: document.getElementById('articleTitle'),
-  articleSource: document.getElementById('articleSource'),
-  articleDate: document.getElementById('articleDate'),
   articleBookmarkBtn: document.getElementById('articleBookmarkBtn'),
   articleTocToggleBtn: document.getElementById('articleTocToggleBtn'),
   articleTags: document.getElementById('articleTags'),
@@ -85,8 +78,7 @@ const el = {
   noteForm: document.getElementById('noteForm'),
   closeNoteModalBtn: document.getElementById('closeNoteModalBtn'),
   noteTitleInput: document.getElementById('noteTitleInput'),
-  noteCategoryInput: document.getElementById('noteCategoryInput'),
-  noteSourceInput: document.getElementById('noteSourceInput'),
+  noteTagsInput: document.getElementById('noteTagsInput'),
   noteContentInput: document.getElementById('noteContentInput'),
   downloadNoteBtn: document.getElementById('downloadNoteBtn'),
   toast: document.getElementById('toast'),
@@ -381,9 +373,6 @@ async function seedBundledTopicsIfEmpty() {
         seeded.push({
           id: item.id,
           title: meta.title || item.title || item.id,
-          category: meta.category || item.category || 'સામાન્ય',
-          source: meta.source || item.source || '',
-          date: meta.date || item.date || '',
           tags: Array.isArray(meta.tags) ? meta.tags : item.tags || [],
           format: item.path.endsWith('.txt') ? '.txt' : '.md',
           path: item.path,
@@ -452,9 +441,6 @@ async function syncTopics(manual = false) {
         toSave.push({
           id: item.id,
           title: meta.title || item.title || item.id,
-          category: meta.category || item.category || 'સામાન્ય',
-          source: meta.source || item.source || '',
-          date: meta.date || item.date || '',
           tags: Array.isArray(meta.tags) ? meta.tags : item.tags || [],
           format: item.path.endsWith('.txt') ? '.txt' : '.md',
           path: item.path,
@@ -501,34 +487,14 @@ async function syncTopics(manual = false) {
 /* ---------------- Rendering Main Screen & Reader ---------------- */
 async function loadTopicsFromDB() {
   const all = await dbGetAllTopics();
-  // Alphabetical order (Gujarati / Unicode aware)
   all.sort((a, b) => a.title.localeCompare(b.title, 'gu'));
   state.topics = all;
-  renderCategories();
   renderTagFilterBar();
   applyFilters();
 
   if (state.activeTopicId) {
     const current = state.topics.find((t) => t.id === state.activeTopicId);
     if (current) renderArticle(current, false);
-  }
-}
-
-function renderCategories() {
-  const categories = ['બધા', ...new Set(state.topics.map((t) => t.category || 'સામાન્ય'))];
-  el.categoryBar.innerHTML = '';
-  for (const cat of categories) {
-    const btn = document.createElement('button');
-    btn.className = `cat-pill${state.activeCategory === cat ? ' active' : ''}`;
-    btn.textContent = cat;
-    btn.setAttribute('role', 'tab');
-    btn.setAttribute('aria-selected', String(state.activeCategory === cat));
-    btn.addEventListener('click', () => {
-      state.activeCategory = cat;
-      renderCategories();
-      applyFilters();
-    });
-    el.categoryBar.appendChild(btn);
   }
 }
 
@@ -575,9 +541,6 @@ function renderTagFilterBar() {
 function applyFilters() {
   const q = state.searchQuery.trim().toLowerCase();
   state.filteredTopics = state.topics.filter((t) => {
-    if (state.activeCategory !== 'બધા' && t.category !== state.activeCategory) {
-      return false;
-    }
     if (state.activeTag && !(t.tags || []).includes(state.activeTag)) {
       return false;
     }
@@ -585,7 +548,7 @@ function applyFilters() {
       return false;
     }
     if (!q) return true;
-    const haystack = `${t.title} ${t.category} ${t.source} ${(t.tags || []).join(' ')} ${t.content}`.toLowerCase();
+    const haystack = `${t.title} ${(t.tags || []).join(' ')} ${t.content}`.toLowerCase();
     return haystack.includes(q);
   });
 
@@ -593,13 +556,13 @@ function applyFilters() {
 }
 
 function renderTopicsDirectory() {
-  el.topicCountLabel.textContent = `કુલ ${state.filteredTopics.length} ટોપિક (આલ્ફાબેટિક ક્રમ)`;
+  el.topicCountLabel.textContent = `કુલ ${state.filteredTopics.length} ટોપિક`;
   el.topicsDirectory.innerHTML = '';
 
   if (state.filteredTopics.length === 0) {
     const empty = document.createElement('div');
     empty.className = 'empty-list';
-    empty.textContent = 'કોઈ ટોપિક મળ્યો નથી. શોધ કે ફિલ્ટર બદલીને જુઓ.';
+    empty.textContent = 'કોઈ ટોપિક મળ્યો નથી. શોધ કે ટેગ બદલીને જુઓ.';
     el.topicsDirectory.appendChild(empty);
     return;
   }
@@ -608,7 +571,7 @@ function renderTopicsDirectory() {
     const card = document.createElement('button');
     card.className = 'topic-card';
     const isStarred = state.bookmarks.has(topic.id);
-    const plainExcerpt = topic.content.replace(/[#>*`\-]/g, '').trim().slice(0, 95);
+    const plainExcerpt = topic.content.replace(/[#>*`\-]/g, '').trim().slice(0, 100);
     const tagsHtml = (topic.tags || [])
       .slice(0, 3)
       .map((tg) => `<span class="mini-tag">#${escapeHtml(tg)}</span>`)
@@ -616,15 +579,11 @@ function renderTopicsDirectory() {
 
     card.innerHTML = `
       <div class="topic-card-header">
-        <span class="topic-card-cat">${escapeHtml(topic.category || 'સામાન્ય')}</span>
+        <div class="topic-card-title">${escapeHtml(topic.title)}</div>
         ${isStarred ? '<span class="topic-card-star" title="બુકમાર્ક">★</span>' : ''}
       </div>
-      <div class="topic-card-title">${escapeHtml(topic.title)}</div>
       <div class="topic-card-excerpt">${escapeHtml(plainExcerpt)}...</div>
-      <div class="topic-card-footer">
-        <div class="topic-card-tags">${tagsHtml}</div>
-        <span class="topic-card-meta">⏱ ${estimateReadingMinutes(topic.content)} મિનિટ</span>
-      </div>
+      ${tagsHtml ? `<div class="topic-card-footer"><div class="topic-card-tags">${tagsHtml}</div></div>` : ''}
     `;
 
     card.addEventListener('click', () => openTopic(topic.id));
@@ -668,12 +627,7 @@ function openTopic(topicId, fromPopState = false) {
 }
 
 function renderArticle(topic, scrollToTop = true) {
-  el.articleCategory.textContent = topic.category || 'સામાન્ય';
-  el.articleFormat.textContent = topic.isLocalDraft ? 'ડ્રાફ્ટ' : topic.format || '.md';
-  el.articleReadTime.textContent = `⏱ ~${estimateReadingMinutes(topic.content)} મિનિટ વાંચન`;
   el.articleTitle.textContent = topic.title;
-  el.articleSource.textContent = topic.source ? `📖 સ્ત્રોત: ${topic.source}` : '';
-  el.articleDate.textContent = topic.date ? `📅 ${topic.date}` : '';
 
   const isBookmarked = state.bookmarks.has(topic.id);
   el.articleBookmarkBtn.setAttribute('aria-pressed', String(isBookmarked));
@@ -818,14 +772,19 @@ async function toggleBookmark(topicId) {
 }
 
 /* ---------------- Local Note Creation & Download ---------------- */
+function parseInputTags() {
+  return el.noteTagsInput.value
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
 function buildMarkdownFileContent() {
   const title = el.noteTitleInput.value.trim() || 'નવો ટોપિક';
-  const category = el.noteCategoryInput.value.trim() || 'મારી નોંધ';
-  const source = el.noteSourceInput.value.trim();
-  const date = new Date().toISOString().slice(0, 10);
+  const tags = parseInputTags();
   const body = el.noteContentInput.value.trim();
 
-  return `---\ntitle: "${title}"\ncategory: "${category}"\nsource: "${source}"\ndate: "${date}"\n---\n\n${body}\n`;
+  return `---\ntitle: "${title}"\ntags: [${tags.join(', ')}]\n---\n\n${body}\n`;
 }
 
 async function saveLocalNote(e) {
@@ -835,13 +794,11 @@ async function saveLocalNote(e) {
   if (!title || !content) return;
 
   const id = `draft-${Date.now()}`;
+  const tags = parseInputTags();
   const draft = {
     id,
     title,
-    category: el.noteCategoryInput.value.trim() || 'મારી નોંધ',
-    source: el.noteSourceInput.value.trim(),
-    date: new Date().toISOString().slice(0, 10),
-    tags: ['ડ્રાફ્ટ'],
+    tags: tags.length ? tags : ['ડ્રાફ્ટ'],
     format: '.md',
     path: '',
     updatedAt: new Date().toISOString(),
