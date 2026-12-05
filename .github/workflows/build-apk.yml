@@ -46,13 +46,13 @@ jobs:
           npx cap init "ટોપિક કથા" "com.swaminilkanthjivandasji.topickatha" --web-dir www
           npx cap add android
 
-      - name: Set Android app icon and allow cleartext/HTTPS sync
+      - name: Set Android app icon
         run: |
-          for dir in android/app/src/main/res/mipmap-*; do
+          rm -rf android/app/src/main/res/mipmap-anydpi-v26
+          for dir in android/app/src/main/res/mipmap-*dpi; do
             if [ -d "$dir" ]; then
               cp icons/icon-512.png "$dir/ic_launcher.png"
               cp icons/icon-512.png "$dir/ic_launcher_round.png"
-              cp icons/icon-512.png "$dir/ic_launcher_foreground.png"
             fi
           done
           npx cap sync android
