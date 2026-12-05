@@ -102,8 +102,8 @@ textarea {
 
 /* Topbar */
 .topbar {
-  height: var(--topbar-height);
-  padding: 0 16px;
+  min-height: var(--topbar-height);
+  padding: max(8px, env(safe-area-inset-top)) 16px 8px;
   border-bottom: 1px solid var(--border);
   background: var(--bg-surface);
   display: flex;
@@ -112,7 +112,6 @@ textarea {
   gap: 10px;
   flex-shrink: 0;
   z-index: 20;
-  padding-top: env(safe-area-inset-top);
 }
 
 .topbar-left {
@@ -963,7 +962,8 @@ body.katha-mode .article-view {
 
 @media (max-width: 720px) {
   .topbar {
-    padding: 0 10px;
+    padding-left: 10px;
+    padding-right: 10px;
   }
 
   .home-view {

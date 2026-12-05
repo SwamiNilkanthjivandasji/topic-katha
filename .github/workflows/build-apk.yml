@@ -42,11 +42,11 @@ jobs:
       - name: Initialize Capacitor Android project
         run: |
           npm init -y
-          npm install @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
+          npm install @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 @capacitor/app@7 @capacitor/status-bar@7
           npx cap init "ટોપિક કથા" "com.swaminilkanthjivandasji.topickatha" --web-dir www
           npx cap add android
 
-      - name: Set Android app icon
+      - name: Set Android app icon and status bar safety
         run: |
           rm -rf android/app/src/main/res/mipmap-anydpi-v26
           for dir in android/app/src/main/res/mipmap-*dpi; do
@@ -55,6 +55,13 @@ jobs:
               cp icons/icon-512.png "$dir/ic_launcher_round.png"
             fi
           done
+          python3 -c "
+          p = 'android/app/src/main/res/values/styles.xml'
+          s = open(p).read()
+          if 'windowOptOutEdgeToEdgeEnforcement' not in s:
+              s = s.replace('</style>', '    <item name=\"android:windowOptOutEdgeToEdgeEnforcement\">true</item>\n    </style>', 1)
+              open(p, 'w').write(s)
+          "
           npx cap sync android
 
       - name: Build Debug APK

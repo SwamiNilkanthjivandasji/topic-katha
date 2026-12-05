@@ -632,9 +632,9 @@ function renderTopicsDirectory() {
   }
 }
 
-function showHomeScreen() {
+function showHomeScreen(fromPopState = false) {
   state.activeTopicId = null;
-  if (location.hash) {
+  if (!fromPopState && location.hash) {
     history.replaceState(null, '', location.pathname + location.search);
   }
   el.homeView.hidden = false;
@@ -649,11 +649,13 @@ function showHomeScreen() {
   }
 }
 
-function openTopic(topicId) {
+function openTopic(topicId, fromPopState = false) {
   const topic = state.topics.find((t) => t.id === topicId);
   if (!topic) return;
   state.activeTopicId = topicId;
-  history.replaceState(null, '', `#${encodeURIComponent(topicId)}`);
+  if (!fromPopState) {
+    history.pushState({ topicId }, '', `#${encodeURIComponent(topicId)}`);
+  }
 
   el.homeView.hidden = true;
   el.readerScroll.hidden = false;
@@ -754,6 +756,22 @@ function applyFontSize(size) {
   localStorage.setItem('katha_font_size', String(state.fontSize));
 }
 
+async function syncNativeStatusBar(theme) {
+  const StatusBar = window.Capacitor?.Plugins?.StatusBar;
+  if (!StatusBar) return;
+  try {
+    await StatusBar.setOverlaysWebView({ overlay: false });
+    await StatusBar.setBackgroundColor({
+      color: theme === 'night-sepia' ? '#2C251E' : '#FAF5E8',
+    });
+    await StatusBar.setStyle({
+      style: theme === 'night-sepia' ? 'DARK' : 'LIGHT',
+    });
+  } catch (err) {
+    console.warn('StatusBar config skipped:', err);
+  }
+}
+
 function applyTheme(theme) {
   state.theme = theme;
   document.documentElement.setAttribute('data-theme', theme);
@@ -762,6 +780,7 @@ function applyTheme(theme) {
     metaTheme.setAttribute('content', theme === 'night-sepia' ? '#241E18' : '#F4ECD8');
   }
   localStorage.setItem('katha_theme', theme);
+  syncNativeStatusBar(theme);
 }
 
 async function toggleKathaMode() {
@@ -948,6 +967,30 @@ async function init() {
   setupInstallPrompt();
   registerServiceWorker();
   updateConnectionUI();
+
+  // Browser / PWA Back button support
+  window.addEventListener('popstate', () => {
+    const hashId = decodeURIComponent(location.hash.replace(/^#/, ''));
+    if (hashId && state.topics.some((t) => t.id === hashId)) {
+      openTopic(hashId, true);
+    } else if (state.activeTopicId) {
+      showHomeScreen(true);
+    }
+  });
+
+  // Android Capacitor Hardware Back Button support
+  const CapApp = window.Capacitor?.Plugins?.App;
+  if (CapApp?.addListener) {
+    CapApp.addListener('backButton', () => {
+      if (el.noteModal.open) {
+        el.noteModal.close();
+      } else if (state.activeTopicId) {
+        showHomeScreen();
+      } else {
+        CapApp.exitApp();
+      }
+    });
+  }
 
   await loadTopicsFromDB();
   await seedBundledTopicsIfEmpty();
