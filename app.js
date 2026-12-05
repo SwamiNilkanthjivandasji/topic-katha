@@ -1,10 +1,22 @@
 /* =========================================================
-   ટોપિક કથા — Offline-First PWA & Sync Engine
+   ટોપિક કથા — Offline-First PWA & Android APK Sync Engine
    ========================================================= */
 
 const DB_NAME = 'topic-katha-db';
 const DB_VERSION = 1;
-const TOPICS_INDEX_URL = './topics/index.json';
+const GITHUB_PAGES_BASE = 'https://swaminilkanthjivandasji.github.io/topic-katha';
+
+function isNativeApp() {
+  return Boolean(
+    window.Capacitor?.isNativePlatform?.() ||
+      location.protocol === 'capacitor:' ||
+      location.protocol === 'file:'
+  );
+}
+
+function getSyncBaseUrl() {
+  return isNativeApp() ? GITHUB_PAGES_BASE : '.';
+}
 
 // App State
 const state = {
@@ -12,6 +24,7 @@ const state = {
   filteredTopics: [],
   activeTopicId: null,
   activeCategory: 'બધા',
+  activeTag: '',
   searchQuery: '',
   onlyBookmarks: false,
   bookmarks: new Set(),
@@ -25,35 +38,31 @@ const state = {
 
 // DOM Elements
 const el = {
-  appShell: document.getElementById('appShell'),
-  sidebar: document.getElementById('sidebar'),
-  sidebarBackdrop: document.getElementById('sidebarBackdrop'),
-  menuToggleBtn: document.getElementById('menuToggleBtn'),
-  closeSidebarBtn: document.getElementById('closeSidebarBtn'),
-  searchInput: document.getElementById('searchInput'),
-  clearSearchBtn: document.getElementById('clearSearchBtn'),
-  categoryBar: document.getElementById('categoryBar'),
-  topicCountLabel: document.getElementById('topicCountLabel'),
-  bookmarkFilterBtn: document.getElementById('bookmarkFilterBtn'),
-  topicList: document.getElementById('topicList'),
+  backToListBtn: document.getElementById('backToListBtn'),
+  brandHeader: document.getElementById('brandHeader'),
   statusDot: document.getElementById('statusDot'),
   statusText: document.getElementById('statusText'),
   syncNowBtn: document.getElementById('syncNowBtn'),
-  lastSyncTime: document.getElementById('lastSyncTime'),
-  breadcrumb: document.getElementById('breadcrumb'),
   installAppBtn: document.getElementById('installAppBtn'),
-  welcomeInstallBtn: document.getElementById('welcomeInstallBtn'),
+  fontControls: document.getElementById('fontControls'),
   fontDecreaseBtn: document.getElementById('fontDecreaseBtn'),
   fontIncreaseBtn: document.getElementById('fontIncreaseBtn'),
   kathaModeBtn: document.getElementById('kathaModeBtn'),
   themeToggleBtn: document.getElementById('themeToggleBtn'),
   newNoteBtn: document.getElementById('newNoteBtn'),
+
+  homeView: document.getElementById('homeView'),
+  searchInput: document.getElementById('searchInput'),
+  clearSearchBtn: document.getElementById('clearSearchBtn'),
+  bookmarkFilterBtn: document.getElementById('bookmarkFilterBtn'),
+  categoryBar: document.getElementById('categoryBar'),
+  tagFilterRow: document.getElementById('tagFilterRow'),
+  tagBar: document.getElementById('tagBar'),
+  topicCountLabel: document.getElementById('topicCountLabel'),
+  lastSyncTime: document.getElementById('lastSyncTime'),
+  topicsDirectory: document.getElementById('topicsDirectory'),
+
   readerScroll: document.getElementById('readerScroll'),
-  welcomeView: document.getElementById('welcomeView'),
-  welcomeStats: document.getElementById('welcomeStats'),
-  openFirstTopicBtn: document.getElementById('openFirstTopicBtn'),
-  recentSection: document.getElementById('recentSection'),
-  topicCardsGrid: document.getElementById('topicCardsGrid'),
   articleView: document.getElementById('articleView'),
   articleCategory: document.getElementById('articleCategory'),
   articleFormat: document.getElementById('articleFormat'),
@@ -71,6 +80,7 @@ const el = {
   prevTopicTitle: document.getElementById('prevTopicTitle'),
   nextTopicBtn: document.getElementById('nextTopicBtn'),
   nextTopicTitle: document.getElementById('nextTopicTitle'),
+
   noteModal: document.getElementById('noteModal'),
   noteForm: document.getElementById('noteForm'),
   closeNoteModalBtn: document.getElementById('closeNoteModalBtn'),
@@ -159,7 +169,7 @@ async function dbSetMeta(key, value) {
   });
 }
 
-/* ---------------- Toast & UI Feedback ---------------- */
+/* ---------------- Toast ---------------- */
 let toastTimer = null;
 function showToast(message) {
   el.toast.textContent = message;
@@ -221,7 +231,7 @@ function renderMarkdown(mdText) {
   const lines = mdText.replace(/\r\n/g, '\n').split('\n');
   const html = [];
   const headings = [];
-  let inList = null; // 'ul' | 'ol'
+  let inList = null;
   let inQuote = false;
   let paragraphBuffer = [];
 
@@ -256,7 +266,6 @@ function renderMarkdown(mdText) {
       continue;
     }
 
-    // Horizontal rule
     if (/^[-*_]{3,}$/.test(line)) {
       flushParagraph();
       closeList();
@@ -265,7 +274,6 @@ function renderMarkdown(mdText) {
       continue;
     }
 
-    // Headings
     const headingMatch = line.match(/^(#{1,3})\s+(.+)$/);
     if (headingMatch) {
       flushParagraph();
@@ -279,7 +287,6 @@ function renderMarkdown(mdText) {
       continue;
     }
 
-    // Blockquote
     if (line.startsWith('>')) {
       flushParagraph();
       closeList();
@@ -294,7 +301,6 @@ function renderMarkdown(mdText) {
       closeQuote();
     }
 
-    // Unordered list
     const ulMatch = line.match(/^[-*•]\s+(.+)$/);
     if (ulMatch) {
       flushParagraph();
@@ -307,7 +313,6 @@ function renderMarkdown(mdText) {
       continue;
     }
 
-    // Ordered list
     const olMatch = line.match(/^\d+[.)]\s+(.+)$/);
     if (olMatch) {
       flushParagraph();
@@ -336,7 +341,7 @@ function estimateReadingMinutes(text) {
   return Math.max(1, Math.ceil(words / 160));
 }
 
-/* ---------------- Sync Engine (Online <-> Offline) ---------------- */
+/* ---------------- Sync Engine (PWA + APK) ---------------- */
 function updateConnectionUI() {
   const online = navigator.onLine;
   el.statusDot.className = 'status-dot';
@@ -344,10 +349,57 @@ function updateConnectionUI() {
     el.statusDot.classList.add('syncing');
     el.statusText.textContent = 'સિંક થઈ રહ્યું છે...';
   } else if (online) {
-    el.statusText.textContent = 'ઓનલાઇન • સિંક તૈયાર';
+    el.statusText.textContent = 'ઓનલાઇન';
   } else {
     el.statusDot.classList.add('offline');
-    el.statusText.textContent = 'ઓફલાઇન મોડ (સેવ કરેલ)';
+    el.statusText.textContent = 'ઓફલાઇન';
+  }
+}
+
+function resolveTopicUrl(baseUrl, relPath) {
+  const clean = relPath.replace(/^\.\//, '');
+  return `${baseUrl}/${clean}`;
+}
+
+async function seedBundledTopicsIfEmpty() {
+  const existing = await dbGetAllTopics();
+  if (existing.length > 0) return;
+
+  try {
+    const res = await fetch('./topics/index.json');
+    if (!res.ok) return;
+    const indexData = await res.json();
+    const items = Array.isArray(indexData.topics) ? indexData.topics : [];
+    const seeded = [];
+
+    await Promise.all(
+      items.map(async (item) => {
+        const fRes = await fetch(item.path);
+        if (!fRes.ok) return;
+        const rawText = await fRes.text();
+        const { meta, body } = parseFrontmatter(rawText);
+        seeded.push({
+          id: item.id,
+          title: meta.title || item.title || item.id,
+          category: meta.category || item.category || 'સામાન્ય',
+          source: meta.source || item.source || '',
+          date: meta.date || item.date || '',
+          tags: Array.isArray(meta.tags) ? meta.tags : item.tags || [],
+          format: item.path.endsWith('.txt') ? '.txt' : '.md',
+          path: item.path,
+          updatedAt: item.updatedAt || '',
+          content: body,
+          isLocalDraft: false,
+        });
+      })
+    );
+
+    if (seeded.length > 0) {
+      await dbPutTopics(seeded);
+      await loadTopicsFromDB();
+    }
+  } catch (err) {
+    console.warn('Bundled seed skipped:', err);
   }
 }
 
@@ -363,8 +415,11 @@ async function syncTopics(manual = false) {
   updateConnectionUI();
 
   try {
+    const baseUrl = getSyncBaseUrl();
     const cacheBust = `t=${Date.now()}`;
-    const indexRes = await fetch(`${TOPICS_INDEX_URL}?${cacheBust}`, { cache: 'no-store' });
+    const indexRes = await fetch(`${baseUrl}/topics/index.json?${cacheBust}`, {
+      cache: 'no-store',
+    });
     if (!indexRes.ok) throw new Error(`HTTP ${indexRes.status}`);
 
     const indexData = await indexRes.json();
@@ -388,7 +443,8 @@ async function syncTopics(manual = false) {
 
         if (!needsFetch) return;
 
-        const fileRes = await fetch(`${item.path}?${cacheBust}`, { cache: 'no-store' });
+        const fileUrl = `${resolveTopicUrl(baseUrl, item.path)}?${cacheBust}`;
+        const fileRes = await fetch(fileUrl, { cache: 'no-store' });
         if (!fileRes.ok) return;
         const rawText = await fileRes.text();
         const { meta, body } = parseFrontmatter(rawText);
@@ -442,14 +498,15 @@ async function syncTopics(manual = false) {
   }
 }
 
-/* ---------------- Rendering Topics & Reader ---------------- */
+/* ---------------- Rendering Main Screen & Reader ---------------- */
 async function loadTopicsFromDB() {
   const all = await dbGetAllTopics();
+  // Alphabetical order (Gujarati / Unicode aware)
   all.sort((a, b) => a.title.localeCompare(b.title, 'gu'));
   state.topics = all;
   renderCategories();
+  renderTagFilterBar();
   applyFilters();
-  renderWelcomeStats();
 
   if (state.activeTopicId) {
     const current = state.topics.find((t) => t.id === state.activeTopicId);
@@ -475,10 +532,53 @@ function renderCategories() {
   }
 }
 
+function renderTagFilterBar() {
+  const tagSet = new Set();
+  for (const t of state.topics) {
+    for (const tag of t.tags || []) {
+      if (tag) tagSet.add(tag);
+    }
+  }
+  const tags = [...tagSet].sort((a, b) => a.localeCompare(b, 'gu'));
+
+  if (tags.length === 0) {
+    el.tagFilterRow.hidden = true;
+    return;
+  }
+
+  el.tagFilterRow.hidden = false;
+  el.tagBar.innerHTML = '';
+
+  const allTagBtn = document.createElement('button');
+  allTagBtn.className = `tag-pill${state.activeTag === '' ? ' active' : ''}`;
+  allTagBtn.textContent = 'બધા ટેગ';
+  allTagBtn.addEventListener('click', () => {
+    state.activeTag = '';
+    renderTagFilterBar();
+    applyFilters();
+  });
+  el.tagBar.appendChild(allTagBtn);
+
+  for (const tag of tags) {
+    const btn = document.createElement('button');
+    btn.className = `tag-pill${state.activeTag === tag ? ' active' : ''}`;
+    btn.textContent = `#${tag}`;
+    btn.addEventListener('click', () => {
+      state.activeTag = state.activeTag === tag ? '' : tag;
+      renderTagFilterBar();
+      applyFilters();
+    });
+    el.tagBar.appendChild(btn);
+  }
+}
+
 function applyFilters() {
   const q = state.searchQuery.trim().toLowerCase();
   state.filteredTopics = state.topics.filter((t) => {
     if (state.activeCategory !== 'બધા' && t.category !== state.activeCategory) {
+      return false;
+    }
+    if (state.activeTag && !(t.tags || []).includes(state.activeTag)) {
       return false;
     }
     if (state.onlyBookmarks && !state.bookmarks.has(t.id)) {
@@ -489,72 +589,63 @@ function applyFilters() {
     return haystack.includes(q);
   });
 
-  renderTopicList();
+  renderTopicsDirectory();
 }
 
-function renderTopicList() {
-  el.topicCountLabel.textContent = `${state.filteredTopics.length} ટોપિક`;
-  el.topicList.innerHTML = '';
+function renderTopicsDirectory() {
+  el.topicCountLabel.textContent = `કુલ ${state.filteredTopics.length} ટોપિક (આલ્ફાબેટિક ક્રમ)`;
+  el.topicsDirectory.innerHTML = '';
 
   if (state.filteredTopics.length === 0) {
     const empty = document.createElement('div');
     empty.className = 'empty-list';
-    empty.textContent = 'કોઈ ટોપિક મળ્યો નથી.';
-    el.topicList.appendChild(empty);
+    empty.textContent = 'કોઈ ટોપિક મળ્યો નથી. શોધ કે ફિલ્ટર બદલીને જુઓ.';
+    el.topicsDirectory.appendChild(empty);
     return;
   }
 
   for (const topic of state.filteredTopics) {
-    const btn = document.createElement('button');
-    btn.className = `topic-item${topic.id === state.activeTopicId ? ' active' : ''}`;
+    const card = document.createElement('button');
+    card.className = 'topic-card';
     const isStarred = state.bookmarks.has(topic.id);
+    const plainExcerpt = topic.content.replace(/[#>*`\-]/g, '').trim().slice(0, 95);
+    const tagsHtml = (topic.tags || [])
+      .slice(0, 3)
+      .map((tg) => `<span class="mini-tag">#${escapeHtml(tg)}</span>`)
+      .join('');
 
-    btn.innerHTML = `
-      <div class="topic-item-top">
-        <span class="topic-item-title">${escapeHtml(topic.title)}</span>
-        ${isStarred ? '<span class="topic-item-star" title="બુકમાર્ક">★</span>' : ''}
+    card.innerHTML = `
+      <div class="topic-card-header">
+        <span class="topic-card-cat">${escapeHtml(topic.category || 'સામાન્ય')}</span>
+        ${isStarred ? '<span class="topic-card-star" title="બુકમાર્ક">★</span>' : ''}
       </div>
-      <div class="topic-item-sub">
-        <span class="topic-item-cat">${escapeHtml(topic.category || 'સામાન્ય')}</span>
-        <span>${topic.isLocalDraft ? 'સ્થાનિક નોંધ' : escapeHtml(topic.format || '.md')}</span>
+      <div class="topic-card-title">${escapeHtml(topic.title)}</div>
+      <div class="topic-card-excerpt">${escapeHtml(plainExcerpt)}...</div>
+      <div class="topic-card-footer">
+        <div class="topic-card-tags">${tagsHtml}</div>
+        <span class="topic-card-meta">⏱ ${estimateReadingMinutes(topic.content)} મિનિટ</span>
       </div>
     `;
 
-    btn.addEventListener('click', () => {
-      openTopic(topic.id);
-      closeMobileSidebar();
-    });
-    el.topicList.appendChild(btn);
+    card.addEventListener('click', () => openTopic(topic.id));
+    el.topicsDirectory.appendChild(card);
   }
 }
 
-function renderWelcomeStats() {
-  const cats = new Set(state.topics.map((t) => t.category)).size;
-  el.welcomeStats.innerHTML = `
-    <span class="stat-chip">📚 કુલ ટોપિક: ${state.topics.length}</span>
-    <span class="stat-chip">🗂️ વિભાગો: ${cats}</span>
-    <span class="stat-chip">★ બુકમાર્ક: ${state.bookmarks.size}</span>
-  `;
+function showHomeScreen() {
+  state.activeTopicId = null;
+  if (location.hash) {
+    history.replaceState(null, '', location.pathname + location.search);
+  }
+  el.homeView.hidden = false;
+  el.readerScroll.hidden = true;
+  el.backToListBtn.hidden = true;
+  el.brandHeader.hidden = false;
+  el.fontControls.hidden = true;
+  el.kathaModeBtn.hidden = true;
 
-  if (state.topics.length > 0) {
-    el.openFirstTopicBtn.hidden = false;
-    el.recentSection.hidden = false;
-    el.topicCardsGrid.innerHTML = '';
-    for (const t of state.topics.slice(0, 6)) {
-      const card = document.createElement('button');
-      card.className = 'topic-card';
-      const plainExcerpt = t.content.replace(/[#>*`\-]/g, '').trim().slice(0, 95);
-      card.innerHTML = `
-        <span class="topic-card-cat">${escapeHtml(t.category || 'સામાન્ય')}</span>
-        <div class="topic-card-title">${escapeHtml(t.title)}</div>
-        <div class="topic-card-excerpt">${escapeHtml(plainExcerpt)}...</div>
-      `;
-      card.addEventListener('click', () => openTopic(t.id));
-      el.topicCardsGrid.appendChild(card);
-    }
-  } else {
-    el.openFirstTopicBtn.hidden = true;
-    el.recentSection.hidden = true;
+  if (state.kathaMode) {
+    toggleKathaMode();
   }
 }
 
@@ -563,15 +654,18 @@ function openTopic(topicId) {
   if (!topic) return;
   state.activeTopicId = topicId;
   history.replaceState(null, '', `#${encodeURIComponent(topicId)}`);
-  renderTopicList();
+
+  el.homeView.hidden = true;
+  el.readerScroll.hidden = false;
+  el.backToListBtn.hidden = false;
+  el.brandHeader.hidden = true;
+  el.fontControls.hidden = false;
+  el.kathaModeBtn.hidden = false;
+
   renderArticle(topic, true);
 }
 
 function renderArticle(topic, scrollToTop = true) {
-  el.welcomeView.hidden = true;
-  el.articleView.hidden = false;
-
-  el.breadcrumb.textContent = `${topic.category} / ${topic.title}`;
   el.articleCategory.textContent = topic.category || 'સામાન્ય';
   el.articleFormat.textContent = topic.isLocalDraft ? 'ડ્રાફ્ટ' : topic.format || '.md';
   el.articleReadTime.textContent = `⏱ ~${estimateReadingMinutes(topic.content)} મિનિટ વાંચન`;
@@ -585,10 +679,17 @@ function renderArticle(topic, scrollToTop = true) {
 
   el.articleTags.innerHTML = '';
   for (const tag of topic.tags || []) {
-    const span = document.createElement('span');
-    span.className = 'tag-chip';
-    span.textContent = `#${tag}`;
-    el.articleTags.appendChild(span);
+    const btn = document.createElement('button');
+    btn.className = 'tag-chip';
+    btn.textContent = `#${tag}`;
+    btn.title = `#${tag} ટેગના બધા ટોપિક જુઓ`;
+    btn.addEventListener('click', () => {
+      state.activeTag = tag;
+      renderTagFilterBar();
+      applyFilters();
+      showHomeScreen();
+    });
+    el.articleTags.appendChild(btn);
   }
 
   if (topic.format === '.txt') {
@@ -621,7 +722,6 @@ function renderArticle(topic, scrollToTop = true) {
     }
   }
 
-  // Prev / Next navigation
   const idx = state.filteredTopics.findIndex((t) => t.id === topic.id);
   const prev = idx > 0 ? state.filteredTopics[idx - 1] : null;
   const next = idx >= 0 && idx < state.filteredTopics.length - 1 ? state.filteredTopics[idx + 1] : null;
@@ -648,18 +748,6 @@ function renderArticle(topic, scrollToTop = true) {
 }
 
 /* ---------------- User Controls ---------------- */
-function closeMobileSidebar() {
-  el.appShell.classList.remove('sidebar-open');
-}
-
-function toggleSidebar() {
-  if (window.innerWidth <= 860) {
-    el.appShell.classList.toggle('sidebar-open');
-  } else {
-    el.appShell.classList.toggle('sidebar-collapsed');
-  }
-}
-
 function applyFontSize(size) {
   state.fontSize = Math.min(28, Math.max(14, size));
   document.documentElement.style.setProperty('--reader-font-size', `${state.fontSize}px`);
@@ -706,7 +794,6 @@ async function toggleBookmark(topicId) {
   }
   await dbSetMeta('bookmarks', [...state.bookmarks]);
   applyFilters();
-  renderWelcomeStats();
   const current = state.topics.find((t) => t.id === topicId);
   if (current) renderArticle(current, false);
 }
@@ -765,37 +852,33 @@ function downloadNoteAsMarkdown() {
 
 /* ---------------- PWA Install & Service Worker ---------------- */
 function setupInstallPrompt() {
+  if (isNativeApp()) return;
+
   window.addEventListener('beforeinstallprompt', (e) => {
     e.preventDefault();
     state.deferredInstallPrompt = e;
     el.installAppBtn.hidden = false;
-    el.welcomeInstallBtn.hidden = false;
   });
 
-  const triggerInstall = async () => {
+  el.installAppBtn.addEventListener('click', async () => {
     if (!state.deferredInstallPrompt) return;
     state.deferredInstallPrompt.prompt();
     const { outcome } = await state.deferredInstallPrompt.userChoice;
     if (outcome === 'accepted') {
       showToast('એપ ઇન્સ્ટોલ થઈ રહી છે!');
       el.installAppBtn.hidden = true;
-      el.welcomeInstallBtn.hidden = true;
     }
     state.deferredInstallPrompt = null;
-  };
-
-  el.installAppBtn.addEventListener('click', triggerInstall);
-  el.welcomeInstallBtn.addEventListener('click', triggerInstall);
+  });
 
   window.addEventListener('appinstalled', () => {
     el.installAppBtn.hidden = true;
-    el.welcomeInstallBtn.hidden = true;
     showToast('ટોપિક કથા એપ ઇન્સ્ટોલ થઈ ગઈ!');
   });
 }
 
 async function registerServiceWorker() {
-  if (!('serviceWorker' in navigator)) return;
+  if (isNativeApp() || !('serviceWorker' in navigator)) return;
   try {
     await navigator.serviceWorker.register('./sw.js', { scope: './' });
   } catch (err) {
@@ -805,7 +888,6 @@ async function registerServiceWorker() {
 
 /* ---------------- Initialization ---------------- */
 async function init() {
-  // Restore preferences
   const savedFont = Number(localStorage.getItem('katha_font_size'));
   if (savedFont) applyFontSize(savedFont);
   const savedTheme = localStorage.getItem('katha_theme') || 'sepia';
@@ -817,10 +899,7 @@ async function init() {
   const lastSync = await dbGetMeta('lastSync', '');
   if (lastSync) el.lastSyncTime.textContent = `છેલ્લું સિંક: ${lastSync}`;
 
-  // Wire events
-  el.menuToggleBtn.addEventListener('click', toggleSidebar);
-  el.closeSidebarBtn.addEventListener('click', closeMobileSidebar);
-  el.sidebarBackdrop.addEventListener('click', closeMobileSidebar);
+  el.backToListBtn.addEventListener('click', showHomeScreen);
 
   el.searchInput.addEventListener('input', () => {
     state.searchQuery = el.searchInput.value;
@@ -855,10 +934,6 @@ async function init() {
     el.tocBox.hidden = !el.tocBox.hidden;
   });
 
-  el.openFirstTopicBtn.addEventListener('click', () => {
-    if (state.topics.length > 0) openTopic(state.topics[0].id);
-  });
-
   el.newNoteBtn.addEventListener('click', () => el.noteModal.showModal());
   el.closeNoteModalBtn.addEventListener('click', () => el.noteModal.close());
   el.noteForm.addEventListener('submit', saveLocalNote);
@@ -874,8 +949,8 @@ async function init() {
   registerServiceWorker();
   updateConnectionUI();
 
-  // Load cached offline data immediately, then sync in background if online
   await loadTopicsFromDB();
+  await seedBundledTopicsIfEmpty();
 
   const hashId = decodeURIComponent(location.hash.replace(/^#/, ''));
   if (hashId && state.topics.some((t) => t.id === hashId)) {
