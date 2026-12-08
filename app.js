@@ -1,5 +1,5 @@
 /* =========================================================
-   ટોપિક કથા — Offline-First PWA & Android APK Sync Engine
+   ટોપિક કથા — Offline-First PWA & Android APK Reader
    ========================================================= */
 
 const DB_NAME = 'topic-katha-db';
@@ -27,27 +27,29 @@ const state = {
   searchQuery: '',
   onlyBookmarks: false,
   bookmarks: new Set(),
-  fontSize: 19,
+  fontSize: 20,
   theme: 'sepia',
   kathaMode: false,
   wakeLock: null,
   deferredInstallPrompt: null,
   isSyncing: false,
+  currentHeadings: [],
+  activeHeadingId: '',
 };
 
 // DOM Elements
 const el = {
+  homeTopbar: document.getElementById('homeTopbar'),
   backToListBtn: document.getElementById('backToListBtn'),
-  brandHeader: document.getElementById('brandHeader'),
   statusDot: document.getElementById('statusDot'),
   statusText: document.getElementById('statusText'),
   syncNowBtn: document.getElementById('syncNowBtn'),
   installAppBtn: document.getElementById('installAppBtn'),
-  fontControls: document.getElementById('fontControls'),
   fontDecreaseBtn: document.getElementById('fontDecreaseBtn'),
   fontIncreaseBtn: document.getElementById('fontIncreaseBtn'),
   kathaModeBtn: document.getElementById('kathaModeBtn'),
   themeToggleBtn: document.getElementById('themeToggleBtn'),
+  readerThemeBtn: document.getElementById('readerThemeBtn'),
   newNoteBtn: document.getElementById('newNoteBtn'),
 
   homeView: document.getElementById('homeView'),
@@ -63,16 +65,23 @@ const el = {
   readerScroll: document.getElementById('readerScroll'),
   articleView: document.getElementById('articleView'),
   articleTitle: document.getElementById('articleTitle'),
-  articleBookmarkBtn: document.getElementById('articleBookmarkBtn'),
-  articleTocToggleBtn: document.getElementById('articleTocToggleBtn'),
   articleTags: document.getElementById('articleTags'),
-  tocBox: document.getElementById('tocBox'),
-  tocList: document.getElementById('tocList'),
   articleBody: document.getElementById('articleBody'),
+
+  readerBottomBar: document.getElementById('readerBottomBar'),
+  readingProgressFill: document.getElementById('readingProgressFill'),
   prevTopicBtn: document.getElementById('prevTopicBtn'),
-  prevTopicTitle: document.getElementById('prevTopicTitle'),
   nextTopicBtn: document.getElementById('nextTopicBtn'),
-  nextTopicTitle: document.getElementById('nextTopicTitle'),
+  articleBookmarkBtn: document.getElementById('articleBookmarkBtn'),
+  bottomBookmarkIcon: document.getElementById('bottomBookmarkIcon'),
+  openTocSheetBtn: document.getElementById('openTocSheetBtn'),
+  tocBtnLabel: document.getElementById('tocBtnLabel'),
+
+  tocSheetBackdrop: document.getElementById('tocSheetBackdrop'),
+  tocSheet: document.getElementById('tocSheet'),
+  tocSheetCount: document.getElementById('tocSheetCount'),
+  closeTocSheetBtn: document.getElementById('closeTocSheetBtn'),
+  tocList: document.getElementById('tocList'),
 
   noteModal: document.getElementById('noteModal'),
   noteForm: document.getElementById('noteForm'),
@@ -190,14 +199,14 @@ function parseFrontmatter(raw) {
   if (endIdx === -1) {
     return { meta: {}, body: normalized };
   }
-  const yamlBlock = normalized.slice(4, endIdx);
+  const yamlBlock = normalized[4] ? normalized.slice(4, endIdx) : '';
   const body = normalized.slice(endIdx + 5);
   const meta = {};
   for (const line of yamlBlock.split('\n')) {
     const colonIdx = line.indexOf(':');
     if (colonIdx === -1) continue;
     const key = line.slice(0, colonIdx).trim();
-    let val = line.slice(colonIdx + 1).trim();
+    const val = line.slice(colonIdx + 1).trim();
     if (val.startsWith('[') && val.endsWith(']')) {
       meta[key] = val
         .slice(1, -1)
@@ -224,12 +233,20 @@ function renderMarkdown(mdText) {
   const html = [];
   const headings = [];
   let inList = null;
-  let inQuote = false;
+  let quoteLines = [];
   let paragraphBuffer = [];
 
   const flushParagraph = () => {
     if (paragraphBuffer.length > 0) {
-      html.push(`<p>${formatInlineMarkdown(paragraphBuffer.join(' '))}</p>`);
+      const joined = paragraphBuffer
+        .map((ln) => {
+          const hardBreak = /  $/.test(ln);
+          const clean = formatInlineMarkdown(ln.trim());
+          return hardBreak ? `${clean}<br />` : `${clean} `;
+        })
+        .join('')
+        .trim();
+      html.push(`<p>${joined}</p>`);
       paragraphBuffer = [];
     }
   };
@@ -242,9 +259,12 @@ function renderMarkdown(mdText) {
   };
 
   const closeQuote = () => {
-    if (inQuote) {
-      html.push('</blockquote>');
-      inQuote = false;
+    if (quoteLines.length > 0) {
+      const inner = quoteLines
+        .map((q) => formatInlineMarkdown(q))
+        .join('<br />');
+      html.push(`<blockquote><p>${inner}</p></blockquote>`);
+      quoteLines = [];
     }
   };
 
@@ -282,12 +302,8 @@ function renderMarkdown(mdText) {
     if (line.startsWith('>')) {
       flushParagraph();
       closeList();
-      if (!inQuote) {
-        html.push('<blockquote>');
-        inQuote = true;
-      }
-      const quoteText = line.replace(/^>\s?/, '');
-      html.push(`<p>${formatInlineMarkdown(quoteText)}</p>`);
+      const quoteText = line.replace(/^>\s?/, '').trim();
+      if (quoteText) quoteLines.push(quoteText);
       continue;
     } else {
       closeQuote();
@@ -318,7 +334,7 @@ function renderMarkdown(mdText) {
     }
 
     closeList();
-    paragraphBuffer.push(line);
+    paragraphBuffer.push(rawLine);
   }
 
   flushParagraph();
@@ -326,11 +342,6 @@ function renderMarkdown(mdText) {
   closeQuote();
 
   return { html: html.join('\n'), headings };
-}
-
-function estimateReadingMinutes(text) {
-  const words = text.trim().split(/\s+/).filter(Boolean).length;
-  return Math.max(1, Math.ceil(words / 160));
 }
 
 /* ---------------- Sync Engine (PWA + APK) ---------------- */
@@ -592,16 +603,15 @@ function renderTopicsDirectory() {
 }
 
 function showHomeScreen(fromPopState = false) {
+  closeTocSheet();
   state.activeTopicId = null;
   if (!fromPopState && location.hash) {
     history.replaceState(null, '', location.pathname + location.search);
   }
+  el.homeTopbar.hidden = false;
   el.homeView.hidden = false;
   el.readerScroll.hidden = true;
-  el.backToListBtn.hidden = true;
-  el.brandHeader.hidden = false;
-  el.fontControls.hidden = true;
-  el.kathaModeBtn.hidden = true;
+  el.readerBottomBar.hidden = true;
 
   if (state.kathaMode) {
     toggleKathaMode();
@@ -616,12 +626,10 @@ function openTopic(topicId, fromPopState = false) {
     history.pushState({ topicId }, '', `#${encodeURIComponent(topicId)}`);
   }
 
+  el.homeTopbar.hidden = true;
   el.homeView.hidden = true;
   el.readerScroll.hidden = false;
-  el.backToListBtn.hidden = false;
-  el.brandHeader.hidden = true;
-  el.fontControls.hidden = false;
-  el.kathaModeBtn.hidden = false;
+  el.readerBottomBar.hidden = false;
 
   renderArticle(topic, true);
 }
@@ -631,7 +639,7 @@ function renderArticle(topic, scrollToTop = true) {
 
   const isBookmarked = state.bookmarks.has(topic.id);
   el.articleBookmarkBtn.setAttribute('aria-pressed', String(isBookmarked));
-  el.articleBookmarkBtn.textContent = isBookmarked ? '★ બુકમાર્ક કરેલ' : '☆ બુકમાર્ક';
+  el.bottomBookmarkIcon.textContent = isBookmarked ? '★' : '☆';
 
   el.articleTags.innerHTML = '';
   for (const tag of topic.tags || []) {
@@ -650,62 +658,100 @@ function renderArticle(topic, scrollToTop = true) {
 
   if (topic.format === '.txt') {
     el.articleBody.innerHTML = `<div class="txt-plain">${escapeHtml(topic.content)}</div>`;
-    el.articleTocToggleBtn.hidden = true;
-    el.tocBox.hidden = true;
+    state.currentHeadings = [];
   } else {
     const { html, headings } = renderMarkdown(topic.content);
     el.articleBody.innerHTML = html;
-
-    if (headings.length >= 2) {
-      el.articleTocToggleBtn.hidden = false;
-      el.tocList.innerHTML = '';
-      for (const h of headings) {
-        const li = document.createElement('li');
-        li.style.marginLeft = `${(h.level - 1) * 12}px`;
-        const a = document.createElement('a');
-        a.href = `#${h.id}`;
-        a.textContent = h.text;
-        a.addEventListener('click', (e) => {
-          e.preventDefault();
-          document.getElementById(h.id)?.scrollIntoView({ behavior: 'smooth' });
-        });
-        li.appendChild(a);
-        el.tocList.appendChild(li);
-      }
-    } else {
-      el.articleTocToggleBtn.hidden = true;
-      el.tocBox.hidden = true;
-    }
+    state.currentHeadings = headings;
   }
+
+  renderTocSheetList();
 
   const idx = state.filteredTopics.findIndex((t) => t.id === topic.id);
   const prev = idx > 0 ? state.filteredTopics[idx - 1] : null;
   const next = idx >= 0 && idx < state.filteredTopics.length - 1 ? state.filteredTopics[idx + 1] : null;
 
-  if (prev) {
-    el.prevTopicBtn.hidden = false;
-    el.prevTopicTitle.textContent = prev.title;
-    el.prevTopicBtn.onclick = () => openTopic(prev.id);
-  } else {
-    el.prevTopicBtn.hidden = true;
-  }
+  el.prevTopicBtn.disabled = !prev;
+  el.prevTopicBtn.onclick = prev ? () => openTopic(prev.id) : null;
 
-  if (next) {
-    el.nextTopicBtn.hidden = false;
-    el.nextTopicTitle.textContent = next.title;
-    el.nextTopicBtn.onclick = () => openTopic(next.id);
-  } else {
-    el.nextTopicBtn.hidden = true;
-  }
+  el.nextTopicBtn.disabled = !next;
+  el.nextTopicBtn.onclick = next ? () => openTopic(next.id) : null;
 
   if (scrollToTop) {
-    el.readerScroll.scrollTo({ top: 0, behavior: 'smooth' });
+    el.readerScroll.scrollTo({ top: 0, behavior: 'auto' });
+    el.readingProgressFill.style.width = '0%';
   }
+}
+
+/* ---------------- Bottom Sheet: વિષયસૂચિ ---------------- */
+function renderTocSheetList() {
+  const headings = state.currentHeadings;
+  if (headings.length === 0) {
+    el.openTocSheetBtn.hidden = true;
+    return;
+  }
+
+  el.openTocSheetBtn.hidden = false;
+  el.tocBtnLabel.textContent = `વિષયસૂચિ (${headings.length})`;
+  el.tocSheetCount.textContent = `${headings.length} મુદ્દા`;
+  el.tocList.innerHTML = '';
+
+  for (const h of headings) {
+    const li = document.createElement('li');
+    const btn = document.createElement('button');
+    btn.className = `toc-item-btn level-${h.level}${state.activeHeadingId === h.id ? ' active' : ''}`;
+    btn.dataset.headingId = h.id;
+    btn.innerHTML = `<span class="toc-item-bullet">${h.level <= 2 ? '◆' : '•'}</span><span>${escapeHtml(h.text)}</span>`;
+    btn.addEventListener('click', () => {
+      closeTocSheet();
+      const target = document.getElementById(h.id);
+      if (target) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    });
+    li.appendChild(btn);
+    el.tocList.appendChild(li);
+  }
+}
+
+function openTocSheet() {
+  if (state.currentHeadings.length === 0) return;
+  updateActiveHeadingHighlight();
+  el.tocSheetBackdrop.hidden = false;
+  el.tocSheet.hidden = false;
+  el.openTocSheetBtn.setAttribute('aria-expanded', 'true');
+}
+
+function closeTocSheet() {
+  el.tocSheetBackdrop.hidden = true;
+  el.tocSheet.hidden = true;
+  el.openTocSheetBtn.setAttribute('aria-expanded', 'false');
+}
+
+function updateActiveHeadingHighlight() {
+  const scrollTop = el.readerScroll.scrollTop + 120;
+  let activeId = state.currentHeadings[0]?.id || '';
+  for (const h of state.currentHeadings) {
+    const node = document.getElementById(h.id);
+    if (node && node.offsetTop <= scrollTop) {
+      activeId = h.id;
+    }
+  }
+  state.activeHeadingId = activeId;
+  for (const btn of el.tocList.querySelectorAll('.toc-item-btn')) {
+    btn.classList.toggle('active', btn.dataset.headingId === activeId);
+  }
+}
+
+function handleReaderScroll() {
+  const maxScroll = el.readerScroll.scrollHeight - el.readerScroll.clientHeight;
+  const pct = maxScroll > 0 ? Math.min(100, Math.round((el.readerScroll.scrollTop / maxScroll) * 100)) : 0;
+  el.readingProgressFill.style.width = `${pct}%`;
 }
 
 /* ---------------- User Controls ---------------- */
 function applyFontSize(size) {
-  state.fontSize = Math.min(28, Math.max(14, size));
+  state.fontSize = Math.min(28, Math.max(15, size));
   document.documentElement.style.setProperty('--reader-font-size', `${state.fontSize}px`);
   localStorage.setItem('katha_font_size', String(state.fontSize));
 }
@@ -716,7 +762,7 @@ async function syncNativeStatusBar(theme) {
   try {
     await StatusBar.setOverlaysWebView({ overlay: false });
     await StatusBar.setBackgroundColor({
-      color: theme === 'night-sepia' ? '#2C251E' : '#FAF5E8',
+      color: theme === 'night-sepia' ? '#28211B' : '#FAF4E6',
     });
     await StatusBar.setStyle({
       style: theme === 'night-sepia' ? 'DARK' : 'LIGHT',
@@ -731,7 +777,7 @@ function applyTheme(theme) {
   document.documentElement.setAttribute('data-theme', theme);
   const metaTheme = document.querySelector('meta[name="theme-color"]');
   if (metaTheme) {
-    metaTheme.setAttribute('content', theme === 'night-sepia' ? '#241E18' : '#F4ECD8');
+    metaTheme.setAttribute('content', theme === 'night-sepia' ? '#1F1914' : '#F2E7CF');
   }
   localStorage.setItem('katha_theme', theme);
   syncNativeStatusBar(theme);
@@ -875,7 +921,7 @@ async function init() {
   const lastSync = await dbGetMeta('lastSync', '');
   if (lastSync) el.lastSyncTime.textContent = `છેલ્લું સિંક: ${lastSync}`;
 
-  el.backToListBtn.addEventListener('click', showHomeScreen);
+  el.backToListBtn.addEventListener('click', () => showHomeScreen());
 
   el.searchInput.addEventListener('input', () => {
     state.searchQuery = el.searchInput.value;
@@ -901,14 +947,18 @@ async function init() {
   el.fontDecreaseBtn.addEventListener('click', () => applyFontSize(state.fontSize - 1));
   el.fontIncreaseBtn.addEventListener('click', () => applyFontSize(state.fontSize + 1));
   el.kathaModeBtn.addEventListener('click', toggleKathaMode);
-  el.themeToggleBtn.addEventListener('click', () => {
+
+  const toggleTheme = () => {
     applyTheme(state.theme === 'sepia' ? 'night-sepia' : 'sepia');
-  });
+  };
+  el.themeToggleBtn.addEventListener('click', toggleTheme);
+  el.readerThemeBtn.addEventListener('click', toggleTheme);
 
   el.articleBookmarkBtn.addEventListener('click', () => toggleBookmark(state.activeTopicId));
-  el.articleTocToggleBtn.addEventListener('click', () => {
-    el.tocBox.hidden = !el.tocBox.hidden;
-  });
+  el.openTocSheetBtn.addEventListener('click', openTocSheet);
+  el.closeTocSheetBtn.addEventListener('click', closeTocSheet);
+  el.tocSheetBackdrop.addEventListener('click', closeTocSheet);
+  el.readerScroll.addEventListener('scroll', handleReaderScroll, { passive: true });
 
   el.newNoteBtn.addEventListener('click', () => el.noteModal.showModal());
   el.closeNoteModalBtn.addEventListener('click', () => el.noteModal.close());
@@ -927,6 +977,10 @@ async function init() {
 
   // Browser / PWA Back button support
   window.addEventListener('popstate', () => {
+    if (!el.tocSheet.hidden) {
+      closeTocSheet();
+      return;
+    }
     const hashId = decodeURIComponent(location.hash.replace(/^#/, ''));
     if (hashId && state.topics.some((t) => t.id === hashId)) {
       openTopic(hashId, true);
@@ -939,7 +993,9 @@ async function init() {
   const CapApp = window.Capacitor?.Plugins?.App;
   if (CapApp?.addListener) {
     CapApp.addListener('backButton', () => {
-      if (el.noteModal.open) {
+      if (!el.tocSheet.hidden) {
+        closeTocSheet();
+      } else if (el.noteModal.open) {
         el.noteModal.close();
       } else if (state.activeTopicId) {
         showHomeScreen();

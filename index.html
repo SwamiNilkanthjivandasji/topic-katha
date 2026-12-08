@@ -17,20 +17,13 @@
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
   <link rel="apple-touch-icon" href="./icons/icon-192.png" />
 
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Gujarati:wght@400;500;600;700&family=Noto+Serif+Gujarati:wght@400;600;700&display=swap" rel="stylesheet" />
-
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
   <div class="app-shell" id="appShell">
-    <!-- Top Header -->
-    <header class="topbar" id="topbar">
+    <!-- Home Topbar (only shown on Home Screen) -->
+    <header class="topbar" id="homeTopbar">
       <div class="topbar-left">
-        <button class="btn-back" id="backToListBtn" hidden aria-label="બધા ટોપિક પર પાછા જાઓ">
-          ← બધા ટોપિક
-        </button>
         <div class="brand" id="brandHeader">
           <div class="brand-icon" aria-hidden="true">ॐ</div>
           <div class="brand-text">
@@ -50,15 +43,6 @@
 
         <button class="icon-btn" id="syncNowBtn" title="નવા ટોપિક સિંક કરો" aria-label="સિંક કરો">
           ↻
-        </button>
-
-        <div class="font-controls" id="fontControls" role="group" aria-label="ફોન્ટ સાઇઝ" hidden>
-          <button class="icon-btn" id="fontDecreaseBtn" title="અક્ષર નાના કરો" aria-label="અક્ષર નાના કરો">A-</button>
-          <button class="icon-btn" id="fontIncreaseBtn" title="અક્ષર મોટા કરો" aria-label="અક્ષર મોટા કરો">A+</button>
-        </div>
-
-        <button class="icon-btn" id="kathaModeBtn" hidden title="કથા મોડ (સ્ક્રીન ચાલુ રાખો)" aria-pressed="false">
-          📖
         </button>
 
         <button class="icon-btn" id="themeToggleBtn" title="સેપિયા / નાઇટ સેપિયા બદલો" aria-label="થીમ બદલો">
@@ -109,39 +93,86 @@
       </section>
     </main>
 
-    <!-- Reader Screen: Topic Content -->
+    <!-- Reader Screen: Scrollable Full-Page Book Reader (Topbar scrolls away!) -->
     <main class="reader-scroll" id="readerScroll" hidden>
+      <!-- Non-fixed Reader Topbar (scrolls naturally with content) -->
+      <div class="reader-topbar" id="readerTopbar">
+        <button class="btn-back" id="backToListBtn" aria-label="બધા ટોપિક પર પાછા જાઓ">
+          ← બધા ટોપિક
+        </button>
+
+        <div class="reader-topbar-actions">
+          <div class="font-controls" id="fontControls" role="group" aria-label="ફોન્ટ સાઇઝ">
+            <button class="icon-btn" id="fontDecreaseBtn" title="અક્ષર નાના કરો" aria-label="અક્ષર નાના કરો">A-</button>
+            <button class="icon-btn" id="fontIncreaseBtn" title="અક્ષર મોટા કરો" aria-label="અક્ષર મોટા કરો">A+</button>
+          </div>
+
+          <button class="icon-btn" id="kathaModeBtn" title="કથા મોડ (સ્ક્રીન ચાલુ રાખો)" aria-pressed="false">
+            📖
+          </button>
+
+          <button class="icon-btn" id="readerThemeBtn" title="સેપિયા / નાઇટ સેપિયા બદલો" aria-label="થીમ બદલો">
+            ◐
+          </button>
+        </div>
+      </div>
+
       <article class="article-view" id="articleView">
         <header class="article-header">
+          <div class="article-ornament" aria-hidden="true">🪷</div>
           <h1 class="article-title" id="articleTitle"></h1>
-          <div class="article-meta-bottom">
-            <div class="article-tags" id="articleTags"></div>
-            <div class="article-toolbar">
-              <button class="text-btn" id="articleBookmarkBtn" aria-pressed="false">☆ બુકમાર્ક</button>
-              <button class="text-btn" id="articleTocToggleBtn" hidden>≡ વિષયસૂચિ</button>
-            </div>
-          </div>
+          <div class="article-tags" id="articleTags"></div>
         </header>
-
-        <nav class="toc-box" id="tocBox" hidden aria-label="લેખ વિષયસૂચિ">
-          <div class="toc-title">મુખ્ય મુદ્દાઓ</div>
-          <ul id="tocList"></ul>
-        </nav>
 
         <div class="article-body" id="articleBody"></div>
 
-        <footer class="article-footer">
-          <button class="nav-topic-btn" id="prevTopicBtn" hidden>
-            <span class="nav-label">← પાછલો ટોપિક</span>
-            <span class="nav-title" id="prevTopicTitle"></span>
-          </button>
-          <button class="nav-topic-btn nav-next" id="nextTopicBtn" hidden>
-            <span class="nav-label">આગલો ટોપિક →</span>
-            <span class="nav-title" id="nextTopicTitle"></span>
-          </button>
-        </footer>
+        <div class="article-end-ornament" aria-hidden="true">
+          <span>✦</span> <span>ॐ</span> <span>✦</span>
+        </div>
       </article>
     </main>
+
+    <!-- Reader Bottom Bar (Navigation + Table of Contents) -->
+    <nav class="reader-bottom-bar" id="readerBottomBar" hidden aria-label="વાંચન નેવિગેશન">
+      <div class="reading-progress-track" aria-hidden="true">
+        <div class="reading-progress-fill" id="readingProgressFill"></div>
+      </div>
+      <div class="reader-bottom-inner">
+        <button class="bottom-nav-btn" id="prevTopicBtn" title="પાછલો ટોપિક">
+          <span class="bottom-nav-icon">←</span>
+          <span class="bottom-nav-text">પાછલો</span>
+        </button>
+
+        <button class="bottom-toc-btn" id="openTocSheetBtn" aria-expanded="false">
+          <span class="toc-btn-icon">≡</span>
+          <span class="toc-btn-label" id="tocBtnLabel">વિષયસૂચિ</span>
+        </button>
+
+        <button class="bottom-nav-btn" id="articleBookmarkBtn" aria-pressed="false" title="બુકમાર્ક">
+          <span class="bottom-nav-icon" id="bottomBookmarkIcon">☆</span>
+          <span class="bottom-nav-text">સેવ</span>
+        </button>
+
+        <button class="bottom-nav-btn" id="nextTopicBtn" title="આગલો ટોપિક">
+          <span class="bottom-nav-text">આગલો</span>
+          <span class="bottom-nav-icon">→</span>
+        </button>
+      </div>
+    </nav>
+
+    <!-- Bottom Sheet for Table of Contents (વિષયસૂચિ) -->
+    <div class="toc-sheet-backdrop" id="tocSheetBackdrop" hidden></div>
+    <section class="toc-sheet" id="tocSheet" hidden role="dialog" aria-modal="true" aria-labelledby="tocSheetTitle">
+      <div class="toc-sheet-handle" aria-hidden="true"></div>
+      <div class="toc-sheet-header">
+        <div>
+          <h2 id="tocSheetTitle">વિષયસૂચિ</h2>
+          <span class="toc-sheet-subtitle" id="tocSheetCount"></span>
+        </div>
+        <button class="icon-btn" id="closeTocSheetBtn" aria-label="વિષયસૂચિ બંધ કરો">✕</button>
+      </div>
+      <ul class="toc-sheet-list" id="tocList"></ul>
+    </section>
   </div>
 
   <!-- Local Draft / Quick Note Modal -->

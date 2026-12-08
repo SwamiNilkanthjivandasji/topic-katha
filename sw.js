@@ -1,4 +1,4 @@
-const CACHE_NAME = 'topic-katha-shell-v1';
+const CACHE_NAME = 'topic-katha-shell-v2';
 const DATA_CACHE_NAME = 'topic-katha-data-v1';
 
 const APP_SHELL_ASSETS = [
@@ -7,6 +7,8 @@ const APP_SHELL_ASSETS = [
   './styles.css',
   './app.js',
   './manifest.webmanifest',
+  './fonts/Bhujmandir-Hari.ttf',
+  './fonts/Bhujmandir-Hari-B.ttf',
   './icons/icon.svg',
   './icons/icon-192.png',
   './icons/icon-512.png',

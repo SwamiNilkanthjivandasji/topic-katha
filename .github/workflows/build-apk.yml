@@ -10,6 +10,7 @@ on:
       - "app.js"
       - "manifest.webmanifest"
       - "icons/**"
+      - "fonts/**"
       - ".github/workflows/build-apk.yml"
 
 permissions:
@@ -37,7 +38,7 @@ jobs:
         run: |
           mkdir -p www
           cp index.html styles.css app.js manifest.webmanifest sw.js www/
-          cp -r icons topics www/
+          cp -r icons topics fonts www/
 
       - name: Initialize Capacitor Android project
         run: |
