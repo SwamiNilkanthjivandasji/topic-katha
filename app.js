@@ -780,48 +780,89 @@ function renderTocSheetList() {
   }
 }
 
+let tocCloseTimer = null;
+
 function openTocSheet() {
   if (state.currentHeadings.length === 0) return;
+  clearTimeout(tocCloseTimer);
   updateActiveHeadingHighlight();
+  el.tocSheet.style.transform = '';
+  el.tocSheet.classList.remove('dragging');
   el.tocSheetBackdrop.hidden = false;
   el.tocSheet.hidden = false;
+  // Force reflow so CSS transition animates smoothly from translateY(100%) -> 0
+  void el.tocSheet.offsetHeight;
+  el.tocSheetBackdrop.classList.add('open');
+  el.tocSheet.classList.add('open');
   el.openTocSheetBtn.setAttribute('aria-expanded', 'true');
 }
 
 function closeTocSheet() {
-  el.tocSheetBackdrop.hidden = true;
-  el.tocSheet.hidden = true;
+  if (el.tocSheet.hidden) return;
+  clearTimeout(tocCloseTimer);
+  el.tocSheet.classList.remove('dragging', 'open');
+  el.tocSheet.style.transform = '';
+  el.tocSheetBackdrop.classList.remove('open');
   el.openTocSheetBtn.setAttribute('aria-expanded', 'false');
+  el.openTocSheetBtn.blur();
+
+  tocCloseTimer = setTimeout(() => {
+    el.tocSheetBackdrop.hidden = true;
+    el.tocSheet.hidden = true;
+  }, 280);
 }
 
 function setupTocSheetSwipeClose() {
   let startY = 0;
-  let canDragClose = false;
+  let currentDy = 0;
+  let dragging = false;
 
   el.tocSheet.addEventListener(
     'touchstart',
     (e) => {
       if (e.touches.length !== 1) {
-        canDragClose = false;
+        dragging = false;
         return;
       }
       startY = e.touches[0].clientY;
+      currentDy = 0;
       const listAtTop = el.tocList.scrollTop <= 0;
       const touchedList = el.tocList.contains(e.target);
-      canDragClose = !touchedList || listAtTop;
+      dragging = !touchedList || listAtTop;
+    },
+    { passive: true }
+  );
+
+  el.tocSheet.addEventListener(
+    'touchmove',
+    (e) => {
+      if (!dragging || e.touches.length !== 1) return;
+      const dy = e.touches[0].clientY - startY;
+      if (dy > 0) {
+        currentDy = dy;
+        el.tocSheet.classList.add('dragging');
+        el.tocSheet.style.transform = `translateY(${dy}px)`;
+      } else {
+        currentDy = 0;
+        el.tocSheet.classList.remove('dragging');
+        el.tocSheet.style.transform = '';
+      }
     },
     { passive: true }
   );
 
   el.tocSheet.addEventListener(
     'touchend',
-    (e) => {
-      if (!canDragClose || e.changedTouches.length !== 1) return;
-      canDragClose = false;
-      const dy = e.changedTouches[0].clientY - startY;
-      if (dy > 55) {
+    () => {
+      if (!dragging) return;
+      dragging = false;
+      el.tocSheet.classList.remove('dragging');
+      if (currentDy > 60) {
         closeTocSheet();
+      } else {
+        el.tocSheet.style.transform = '';
       }
+      currentDy = 0;
     },
     { passive: true }
   );
