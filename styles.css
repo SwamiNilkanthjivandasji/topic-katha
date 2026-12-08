@@ -106,7 +106,9 @@ body {
   color: var(--ink-primary);
   font-family: var(--font-ui);
   -webkit-font-smoothing: antialiased;
-  line-height: 1.6;
+  line-height: 1.5;
+  overscroll-behavior: none;
+  overscroll-behavior-y: contain;
 }
 
 button,
@@ -301,6 +303,7 @@ textarea {
 .home-view {
   flex: 1;
   overflow-y: auto;
+  overscroll-behavior-y: contain;
   padding: 16px 18px 48px;
 }
 
@@ -535,6 +538,7 @@ textarea {
 .reader-scroll {
   flex: 1;
   overflow-y: auto;
+  overscroll-behavior-y: contain;
   padding: 0 16px calc(var(--bottom-bar-height) + 42px);
   scroll-behavior: smooth;
 }
@@ -636,7 +640,7 @@ textarea {
 .article-body {
   font-family: var(--font-katha);
   font-size: var(--reader-font-size);
-  line-height: 1.62;
+  line-height: 1.46;
   letter-spacing: 0.005em;
   color: var(--ink-primary);
   word-wrap: break-word;
@@ -676,8 +680,9 @@ textarea {
 }
 
 .article-body p {
-  margin: 0 0 0.65em;
+  margin: 0 0 0.6em;
   text-align: left;
+  text-indent: 2em;
 }
 
 .article-body strong {
@@ -728,8 +733,9 @@ textarea {
 }
 
 .article-body blockquote p {
-  margin-bottom: 0.35em;
+  margin-bottom: 0.3em;
   text-align: center;
+  text-indent: 0;
 }
 
 .article-body blockquote p:last-child {
@@ -886,6 +892,7 @@ textarea {
   margin: 0;
   padding: 10px 14px;
   overflow-y: auto;
+  overscroll-behavior-y: contain;
   display: flex;
   flex-direction: column;
   gap: 4px;

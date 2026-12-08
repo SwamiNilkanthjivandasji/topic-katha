@@ -309,10 +309,32 @@ function renderMarkdown(mdText) {
     }
   };
 
+  const formatQuoteLineWithCommaBreaks = (rawQuote) => {
+    // Split on comma only if remaining part after comma is > 10 chars and doesn't start with a digit
+    const segments = rawQuote.split(',');
+    if (segments.length <= 1) return formatInlineMarkdown(rawQuote, false);
+
+    let out = '';
+    for (let i = 0; i < segments.length; i++) {
+      const seg = segments[i];
+      out += formatInlineMarkdown(seg, false);
+      if (i < segments.length - 1) {
+        const restAfter = segments.slice(i + 1).join(',').trim();
+        const startsWithDigit = /^[0-9\u0AE6-\u0AEF]/.test(restAfter);
+        if (!startsWithDigit && restAfter.length > 10) {
+          out += ',<br />';
+        } else {
+          out += ',';
+        }
+      }
+    }
+    return out;
+  };
+
   const closeQuote = () => {
     if (quoteLines.length > 0) {
       const inner = quoteLines
-        .map((q) => formatInlineMarkdown(q, false))
+        .map((q) => formatQuoteLineWithCommaBreaks(q))
         .join('<br />');
       html.push(`<blockquote><p>${inner}</p></blockquote>`);
       quoteLines = [];
@@ -603,6 +625,10 @@ function renderTopicsDirectory() {
 }
 
 function showHomeScreen(fromPopState = false) {
+  if (!fromPopState && history.state?.view === 'reader') {
+    history.back();
+    return;
+  }
   closeTocSheet();
   state.activeTopicId = null;
   if (!fromPopState && location.hash) {
@@ -621,9 +647,14 @@ function showHomeScreen(fromPopState = false) {
 function openTopic(topicId, fromPopState = false) {
   const topic = state.topics.find((t) => t.id === topicId);
   if (!topic) return;
+  const wasOnHome = !state.activeTopicId;
   state.activeTopicId = topicId;
   if (!fromPopState) {
-    history.pushState({ topicId }, '', `#${encodeURIComponent(topicId)}`);
+    if (wasOnHome) {
+      history.pushState({ view: 'reader', topicId }, '', `#${encodeURIComponent(topicId)}`);
+    } else {
+      history.replaceState({ view: 'reader', topicId }, '', `#${encodeURIComponent(topicId)}`);
+    }
   }
 
   el.homeTopbar.hidden = true;
@@ -761,6 +792,39 @@ function closeTocSheet() {
   el.tocSheetBackdrop.hidden = true;
   el.tocSheet.hidden = true;
   el.openTocSheetBtn.setAttribute('aria-expanded', 'false');
+}
+
+function setupTocSheetSwipeClose() {
+  let startY = 0;
+  let canDragClose = false;
+
+  el.tocSheet.addEventListener(
+    'touchstart',
+    (e) => {
+      if (e.touches.length !== 1) {
+        canDragClose = false;
+        return;
+      }
+      startY = e.touches[0].clientY;
+      const listAtTop = el.tocList.scrollTop <= 0;
+      const touchedList = el.tocList.contains(e.target);
+      canDragClose = !touchedList || listAtTop;
+    },
+    { passive: true }
+  );
+
+  el.tocSheet.addEventListener(
+    'touchend',
+    (e) => {
+      if (!canDragClose || e.changedTouches.length !== 1) return;
+      canDragClose = false;
+      const dy = e.changedTouches[0].clientY - startY;
+      if (dy > 55) {
+        closeTocSheet();
+      }
+    },
+    { passive: true }
+  );
 }
 
 function updateActiveHeadingHighlight() {
@@ -993,6 +1057,7 @@ async function init() {
   el.openTocSheetBtn.addEventListener('click', openTocSheet);
   el.closeTocSheetBtn.addEventListener('click', closeTocSheet);
   el.tocSheetBackdrop.addEventListener('click', closeTocSheet);
+  setupTocSheetSwipeClose();
   el.readerScroll.addEventListener('scroll', handleReaderScroll, { passive: true });
   setupSwipeNavigation();
 
