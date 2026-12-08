@@ -121,9 +121,37 @@ def collect_files(folder: Path, section: str):
     return out
 
 
+def fetch_existing_hashes(id_token: str) -> dict[str, str]:
+    """Fetch {doc_id: updatedAt} from Firestore so unchanged files are skipped."""
+    existing: dict[str, str] = {}
+    page_token = ""
+    base = (
+        f"https://firestore.googleapis.com/v1/projects/{FIREBASE_PROJECT_ID}"
+        f"/databases/(default)/documents/kathas"
+    )
+    while True:
+        params = ["pageSize=300", "mask.fieldPaths=updatedAt"]
+        if page_token:
+            params.append(f"pageToken={urllib.parse.quote(page_token)}")
+        url = f"{base}?{'&'.join(params)}"
+        req = urllib.request.Request(
+            url, headers={"Authorization": f"Bearer {id_token}"}, method="GET"
+        )
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        for doc in data.get("documents", []):
+            doc_id = doc["name"].rsplit("/", 1)[-1]
+            upd = doc.get("fields", {}).get("updatedAt", {}).get("stringValue", "")
+            existing[doc_id] = upd
+        page_token = data.get("nextPageToken", "")
+        if not page_token:
+            break
+    return existing
+
+
 def main():
     items = collect_files(TOPICS_DIR, "vishay") + collect_files(SHASTRA_DIR, "shastra")
-    print(f"Found {len(items)} Katha files to upload.")
+    print(f"Found {len(items)} local Katha files.")
     if not items:
         return
 
@@ -134,6 +162,16 @@ def main():
         id_token = sign_in(email, password)
     except urllib.error.HTTPError as e:
         print("Login failed:", e.read().decode("utf-8", errors="replace"))
+        return
+
+    print("Checking existing files in Firebase...")
+    existing_hashes = fetch_existing_hashes(id_token)
+    to_upload = [it for it in items if existing_hashes.get(it[0]) != it[2]["updatedAt"]]
+    skipped = len(items) - len(to_upload)
+    print(f"Already up-to-date (skipped): {skipped} | New/Updated to upload: {len(to_upload)}")
+
+    if not to_upload:
+        print("All files are already up-to-date in Firebase!")
         return
 
     success = 0
@@ -148,17 +186,17 @@ def main():
             return False, rel_key, str(exc)
 
     with ThreadPoolExecutor(max_workers=8) as pool:
-        futures = [pool.submit(worker, it) for it in items]
+        futures = [pool.submit(worker, it) for it in to_upload]
         for idx, fut in enumerate(as_completed(futures), 1):
             ok, rel_key, err = fut.result()
             if ok:
                 success += 1
-                print(f"[{idx}/{len(items)}] OK: {rel_key}")
+                print(f"[{idx}/{len(to_upload)}] OK: {rel_key}")
             else:
                 failed += 1
-                print(f"[{idx}/{len(items)}] FAILED {rel_key}: {err}")
+                print(f"[{idx}/{len(to_upload)}] FAILED {rel_key}: {err}")
 
-    print(f"\nDone! Uploaded {success}/{len(items)} Kathas (failed: {failed}).")
+    print(f"\nDone! Uploaded {success}/{len(to_upload)} Kathas (skipped: {skipped}, failed: {failed}).")
 
 
 if __name__ == "__main__":
