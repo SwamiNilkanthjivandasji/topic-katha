@@ -4,17 +4,25 @@
 Uses only Python standard library. Authenticates with your Firebase Email & Password
 and writes each Katha document into the `kathas` collection.
 
-Usage:
+Usage (from inside `e:\coding\topic katha`):
   python scripts/upload_to_firebase.py
 """
 
 import getpass
 import hashlib
 import json
+import sys
 import urllib.error
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
+
+# Prevent UnicodeEncodeError on Windows PowerShell cp1252 consoles
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+if hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
 FIREBASE_API_KEY = "AIzaSyBDCA0DSu-JQ4SoBVg-V8Ab4N-5KnQilbY"
 FIREBASE_PROJECT_ID = "katha-b3438"
@@ -50,7 +58,7 @@ def sign_in(email: str, password: str) -> str:
     req = urllib.request.Request(
         url, data=payload, headers={"Content-Type": "application/json"}, method="POST"
     )
-    with urllib.request.urlopen(req) as resp:
+    with urllib.request.urlopen(req, timeout=30) as resp:
         data = json.loads(resp.read().decode("utf-8"))
         return data["idToken"]
 
@@ -73,7 +81,7 @@ def upload_doc(doc_id: str, fields: dict, id_token: str):
         },
         method="PATCH",
     )
-    with urllib.request.urlopen(req) as resp:
+    with urllib.request.urlopen(req, timeout=45) as resp:
         return resp.status
 
 
@@ -125,17 +133,32 @@ def main():
     try:
         id_token = sign_in(email, password)
     except urllib.error.HTTPError as e:
-        print("Login failed:", e.read().decode("utf-8"))
+        print("Login failed:", e.read().decode("utf-8", errors="replace"))
         return
 
-    for idx, (doc_id, rel_key, fields) in enumerate(items, 1):
+    success = 0
+    failed = 0
+
+    def worker(item):
+        doc_id, rel_key, fields = item
         try:
             upload_doc(doc_id, fields, id_token)
-            print(f"[{idx}/{len(items)}] Uploaded: {rel_key}")
-        except urllib.error.HTTPError as e:
-            print(f"[{idx}/{len(items)}] FAILED {rel_key}: {e.read().decode('utf-8')}")
+            return True, rel_key, ""
+        except Exception as exc:
+            return False, rel_key, str(exc)
 
-    print("Done! All Kathas uploaded to Firebase Firestore.")
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        futures = [pool.submit(worker, it) for it in items]
+        for idx, fut in enumerate(as_completed(futures), 1):
+            ok, rel_key, err = fut.result()
+            if ok:
+                success += 1
+                print(f"[{idx}/{len(items)}] OK: {rel_key}")
+            else:
+                failed += 1
+                print(f"[{idx}/{len(items)}] FAILED {rel_key}: {err}")
+
+    print(f"\nDone! Uploaded {success}/{len(items)} Kathas (failed: {failed}).")
 
 
 if __name__ == "__main__":
