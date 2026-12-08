@@ -465,6 +465,76 @@ textarea {
   font-weight: 700;
 }
 
+.folder-breadcrumb-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.folder-breadcrumb-trail {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--accent);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.folder-card {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  padding: 15px 16px;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  box-shadow: var(--shadow-sm);
+  transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+}
+
+.folder-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-md);
+  border-color: var(--accent);
+}
+
+.folder-card-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.folder-card-icon {
+  font-size: 1.55rem;
+  flex-shrink: 0;
+}
+
+.folder-card-name {
+  font-family: var(--font-katha);
+  font-weight: 700;
+  font-size: 1.12rem;
+  color: var(--ink-primary);
+}
+
+.folder-card-count {
+  font-size: 0.8rem;
+  color: var(--ink-secondary);
+}
+
+.folder-card-arrow {
+  color: var(--accent);
+  font-weight: 700;
+  font-size: 1.1rem;
+}
+
 .list-summary-bar {
   display: flex;
   align-items: center;
@@ -1125,9 +1195,10 @@ body.katha-mode .article-view {
   }
 
   .article-body blockquote {
-    margin: 0.85em -8px;
-    padding: 11px 8px;
-    font-size: clamp(14.5px, 3.85vw, 18px);
+    margin: 0.85em -10px;
+    padding: 10px 6px;
+    font-size: clamp(12.5px, 3.45vw, 17px);
+    line-height: 1.5;
   }
 
   .article-title {

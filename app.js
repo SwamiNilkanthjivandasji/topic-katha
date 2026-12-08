@@ -24,6 +24,7 @@ const state = {
   filteredTopics: [],
   activeTopicId: null,
   activeSection: 'vishay',
+  currentFolderPath: [],
   searchQuery: '',
   onlyBookmarks: false,
   bookmarks: new Set(),
@@ -58,6 +59,9 @@ const el = {
   searchInput: document.getElementById('searchInput'),
   clearSearchBtn: document.getElementById('clearSearchBtn'),
   bookmarkFilterBtn: document.getElementById('bookmarkFilterBtn'),
+  folderBreadcrumbBar: document.getElementById('folderBreadcrumbBar'),
+  folderBackBtn: document.getElementById('folderBackBtn'),
+  folderBreadcrumbTrail: document.getElementById('folderBreadcrumbTrail'),
   topicCountLabel: document.getElementById('topicCountLabel'),
   lastSyncTime: document.getElementById('lastSyncTime'),
   topicsDirectory: document.getElementById('topicsDirectory'),
@@ -564,11 +568,21 @@ async function loadTopicsFromDB() {
 
 function setActiveSection(section) {
   state.activeSection = section;
+  state.currentFolderPath = [];
   el.tabVishay.classList.toggle('active', section === 'vishay');
   el.tabVishay.setAttribute('aria-selected', String(section === 'vishay'));
   el.tabShastra.classList.toggle('active', section === 'shastra');
   el.tabShastra.setAttribute('aria-selected', String(section === 'shastra'));
   applyFilters();
+}
+
+function getTopicFolderParts(topic) {
+  if (!topic.path) return [];
+  const clean = topic.path.replace(/^\.\//, '');
+  const parts = clean.split('/');
+  // Strip root folder ('topics' or 'shastra') and filename
+  if (parts.length <= 2) return [];
+  return parts.slice(1, -1);
 }
 
 function applyFilters() {
@@ -590,34 +604,108 @@ function applyFilters() {
 }
 
 function renderTopicsDirectory() {
-  el.topicCountLabel.textContent = `કુલ ${state.filteredTopics.length} ટોપિક`;
+  const q = state.searchQuery.trim();
+  const isFlatSearch = Boolean(q || state.onlyBookmarks);
+
+  if (!isFlatSearch && state.currentFolderPath.length > 0) {
+    el.folderBreadcrumbBar.hidden = false;
+    const rootLabel = state.activeSection === 'shastra' ? 'શાસ્ત્ર કથા' : 'વિષયવાર કથા';
+    el.folderBreadcrumbTrail.textContent = `${rootLabel} › ${state.currentFolderPath.join(' › ')}`;
+  } else {
+    el.folderBreadcrumbBar.hidden = true;
+  }
+
   el.topicsDirectory.innerHTML = '';
 
-  if (state.filteredTopics.length === 0) {
+  if (isFlatSearch) {
+    el.topicCountLabel.textContent = `કુલ ${state.filteredTopics.length} કથા`;
+    if (state.filteredTopics.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'empty-list';
+      empty.textContent = 'કોઈ કથા મળી નથી. શોધ બદલીને જુઓ.';
+      el.topicsDirectory.appendChild(empty);
+      return;
+    }
+    for (const topic of state.filteredTopics) {
+      el.topicsDirectory.appendChild(createTopicCard(topic));
+    }
+    return;
+  }
+
+  // Folder + File browsing at state.currentFolderPath
+  const depth = state.currentFolderPath.length;
+  const subFolderCounts = new Map();
+  const currentFiles = [];
+
+  for (const topic of state.filteredTopics) {
+    const parts = getTopicFolderParts(topic);
+    const matchesPrefix = state.currentFolderPath.every((seg, i) => parts[i] === seg);
+    if (!matchesPrefix) continue;
+
+    if (parts.length === depth) {
+      currentFiles.push(topic);
+    } else if (parts.length > depth) {
+      const nextFolder = parts[depth];
+      subFolderCounts.set(nextFolder, (subFolderCounts.get(nextFolder) || 0) + 1);
+    }
+  }
+
+  const sortedFolders = [...subFolderCounts.keys()].sort((a, b) => a.localeCompare(b, 'gu'));
+  el.topicCountLabel.textContent =
+    sortedFolders.length > 0
+      ? `${sortedFolders.length} ફોલ્ડર • ${currentFiles.length} કથા`
+      : `કુલ ${currentFiles.length} કથા`;
+
+  if (sortedFolders.length === 0 && currentFiles.length === 0) {
     const empty = document.createElement('div');
     empty.className = 'empty-list';
-    empty.textContent = 'કોઈ ટોપિક મળ્યો નથી. શોધ બદલીને જુઓ.';
+    empty.textContent = 'આ વિભાગમાં હજી કોઈ કથા ઉમેરેલી નથી.';
     el.topicsDirectory.appendChild(empty);
     return;
   }
 
-  for (const topic of state.filteredTopics) {
-    const card = document.createElement('button');
-    card.className = 'topic-card';
-    const isStarred = state.bookmarks.has(topic.id);
-    const plainExcerpt = topic.content.replace(/[#>*`\-]/g, '').trim().slice(0, 105);
-
-    card.innerHTML = `
-      <div class="topic-card-header">
-        <div class="topic-card-title">${escapeHtml(topic.title)}</div>
-        ${isStarred ? '<span class="topic-card-star" title="બુકમાર્ક">★</span>' : ''}
+  for (const folderName of sortedFolders) {
+    const count = subFolderCounts.get(folderName);
+    const fCard = document.createElement('button');
+    fCard.className = 'folder-card';
+    fCard.innerHTML = `
+      <div class="folder-card-left">
+        <span class="folder-card-icon" aria-hidden="true">📁</span>
+        <div>
+          <div class="folder-card-name">${escapeHtml(folderName)}</div>
+          <div class="folder-card-count">${count} કથા</div>
+        </div>
       </div>
-      <div class="topic-card-excerpt">${escapeHtml(plainExcerpt)}...</div>
+      <span class="folder-card-arrow" aria-hidden="true">›</span>
     `;
-
-    card.addEventListener('click', () => openTopic(topic.id));
-    el.topicsDirectory.appendChild(card);
+    fCard.addEventListener('click', () => {
+      state.currentFolderPath.push(folderName);
+      renderTopicsDirectory();
+    });
+    el.topicsDirectory.appendChild(fCard);
   }
+
+  for (const topic of currentFiles) {
+    el.topicsDirectory.appendChild(createTopicCard(topic));
+  }
+}
+
+function createTopicCard(topic) {
+  const card = document.createElement('button');
+  card.className = 'topic-card';
+  const isStarred = state.bookmarks.has(topic.id);
+  const plainExcerpt = topic.content.replace(/[#>*`\-]/g, '').trim().slice(0, 105);
+
+  card.innerHTML = `
+    <div class="topic-card-header">
+      <div class="topic-card-title">${escapeHtml(topic.title)}</div>
+      ${isStarred ? '<span class="topic-card-star" title="બુકમાર્ક">★</span>' : ''}
+    </div>
+    <div class="topic-card-excerpt">${escapeHtml(plainExcerpt)}...</div>
+  `;
+
+  card.addEventListener('click', () => openTopic(topic.id));
+  return card;
 }
 
 function showHomeScreen(fromPopState = false) {
@@ -1061,6 +1149,12 @@ async function init() {
   el.backToListBtn.addEventListener('click', () => showHomeScreen());
   el.tabVishay.addEventListener('click', () => setActiveSection('vishay'));
   el.tabShastra.addEventListener('click', () => setActiveSection('shastra'));
+  el.folderBackBtn.addEventListener('click', () => {
+    if (state.currentFolderPath.length > 0) {
+      state.currentFolderPath.pop();
+      renderTopicsDirectory();
+    }
+  });
 
   el.searchInput.addEventListener('input', () => {
     state.searchQuery = el.searchInput.value;
