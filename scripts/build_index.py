@@ -58,7 +58,6 @@ def main():
             {
                 "id": topic_id,
                 "title": meta.get("title") or first_line,
-                "tags": meta.get("tags", []),
                 "path": f"./topics/{rel.as_posix()}",
                 "updatedAt": content_hash,
             }

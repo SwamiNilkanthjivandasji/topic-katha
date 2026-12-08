@@ -64,7 +64,7 @@
             <input
               type="search"
               id="searchInput"
-              placeholder="ટોપિક, શબ્દ કે #ટેગ શોધો..."
+              placeholder="ટોપિક કે શબ્દ શોધો..."
               autocomplete="off"
               aria-label="ટોપિક શોધો"
             />
@@ -73,12 +73,6 @@
           <button class="bookmark-toggle-btn" id="bookmarkFilterBtn" aria-pressed="false" title="ફક્ત બુકમાર્ક કરેલા ટોપિક">
             ☆ બુકમાર્ક
           </button>
-        </div>
-
-        <!-- Tag Filter Strip (only shown when tags exist) -->
-        <div class="tag-filter-row" id="tagFilterRow" hidden>
-          <span class="tag-filter-label">ટેગ્સ:</span>
-          <div class="tag-bar" id="tagBar"></div>
         </div>
 
         <div class="list-summary-bar">
@@ -93,15 +87,18 @@
       </section>
     </main>
 
-    <!-- Reader Screen: Scrollable Full-Page Book Reader (Topbar scrolls away!) -->
+    <!-- Reader Screen: Non-Fixed Topbar + Book Reader -->
     <main class="reader-scroll" id="readerScroll" hidden>
-      <!-- Non-fixed Reader Topbar (scrolls naturally with content) -->
       <div class="reader-topbar" id="readerTopbar">
         <button class="btn-back" id="backToListBtn" aria-label="બધા ટોપિક પર પાછા જાઓ">
           ← બધા ટોપિક
         </button>
 
         <div class="reader-topbar-actions">
+          <button class="icon-btn" id="articleBookmarkBtn" aria-pressed="false" title="બુકમાર્ક">
+            ☆
+          </button>
+
           <div class="font-controls" id="fontControls" role="group" aria-label="ફોન્ટ સાઇઝ">
             <button class="icon-btn" id="fontDecreaseBtn" title="અક્ષર નાના કરો" aria-label="અક્ષર નાના કરો">A-</button>
             <button class="icon-btn" id="fontIncreaseBtn" title="અક્ષર મોટા કરો" aria-label="અક્ષર મોટા કરો">A+</button>
@@ -121,7 +118,6 @@
         <header class="article-header">
           <div class="article-ornament" aria-hidden="true">🪷</div>
           <h1 class="article-title" id="articleTitle"></h1>
-          <div class="article-tags" id="articleTags"></div>
         </header>
 
         <div class="article-body" id="articleBody"></div>
@@ -132,35 +128,20 @@
       </article>
     </main>
 
-    <!-- Reader Bottom Bar (Navigation + Table of Contents) -->
-    <nav class="reader-bottom-bar" id="readerBottomBar" hidden aria-label="વાંચન નેવિગેશન">
+    <!-- Reader Bottom Bar: Centered વિષયસૂચિ Only -->
+    <nav class="reader-bottom-bar" id="readerBottomBar" hidden aria-label="વિષયસૂચિ બાર">
       <div class="reading-progress-track" aria-hidden="true">
         <div class="reading-progress-fill" id="readingProgressFill"></div>
       </div>
       <div class="reader-bottom-inner">
-        <button class="bottom-nav-btn" id="prevTopicBtn" title="પાછલો ટોપિક">
-          <span class="bottom-nav-icon">←</span>
-          <span class="bottom-nav-text">પાછલો</span>
-        </button>
-
         <button class="bottom-toc-btn" id="openTocSheetBtn" aria-expanded="false">
           <span class="toc-btn-icon">≡</span>
           <span class="toc-btn-label" id="tocBtnLabel">વિષયસૂચિ</span>
         </button>
-
-        <button class="bottom-nav-btn" id="articleBookmarkBtn" aria-pressed="false" title="બુકમાર્ક">
-          <span class="bottom-nav-icon" id="bottomBookmarkIcon">☆</span>
-          <span class="bottom-nav-text">સેવ</span>
-        </button>
-
-        <button class="bottom-nav-btn" id="nextTopicBtn" title="આગલો ટોપિક">
-          <span class="bottom-nav-text">આગલો</span>
-          <span class="bottom-nav-icon">→</span>
-        </button>
       </div>
     </nav>
 
-    <!-- Bottom Sheet for Table of Contents (વિષયસૂચિ) -->
+    <!-- Bottom Sheet for વિષયસૂચિ (Table of Contents) -->
     <div class="toc-sheet-backdrop" id="tocSheetBackdrop" hidden></div>
     <section class="toc-sheet" id="tocSheet" hidden role="dialog" aria-modal="true" aria-labelledby="tocSheetTitle">
       <div class="toc-sheet-handle" aria-hidden="true"></div>
@@ -188,12 +169,8 @@
           <input type="text" id="noteTitleInput" required placeholder="દા.ત. સત્સંગનો મહિમા" />
         </label>
         <label class="field">
-          <span>ટેગ્સ (અલ્પવિરામથી અલગ લખો)</span>
-          <input type="text" id="noteTagsInput" placeholder="દા.ત. સત્સંગ, ભક્તિ" />
-        </label>
-        <label class="field">
           <span>કથાની વિગત (Markdown અથવા સાદું લખાણ)</span>
-          <textarea id="noteContentInput" rows="10" required placeholder="# મુખ્ય મુદ્દો&#10;&#10;> શ્લોક કે વચનામૃત...&#10;&#10;- મુદ્દો ૧&#10;- મુદ્દો ૨"></textarea>
+          <textarea id="noteContentInput" rows="10" required placeholder="## મુખ્ય પ્રસંગ&#10;&#10;> શ્લોક કે વચનામૃત...&#10;&#10;- મુદ્દો ૧&#10;- મુદ્દો ૨"></textarea>
         </label>
         <p class="modal-hint">
           આ નોંધ તમારા બ્રાઉઝર/એપમાં ઓફલાઇન સેવ થશે. તમે તેને <code>.md</code> ફાઇલ તરીકે ડાઉનલોડ કરીને GitHub પર પણ અપલોડ કરી શકો છો.

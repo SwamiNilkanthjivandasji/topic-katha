@@ -23,7 +23,6 @@ const state = {
   topics: [],
   filteredTopics: [],
   activeTopicId: null,
-  activeTag: '',
   searchQuery: '',
   onlyBookmarks: false,
   bookmarks: new Set(),
@@ -56,8 +55,6 @@ const el = {
   searchInput: document.getElementById('searchInput'),
   clearSearchBtn: document.getElementById('clearSearchBtn'),
   bookmarkFilterBtn: document.getElementById('bookmarkFilterBtn'),
-  tagFilterRow: document.getElementById('tagFilterRow'),
-  tagBar: document.getElementById('tagBar'),
   topicCountLabel: document.getElementById('topicCountLabel'),
   lastSyncTime: document.getElementById('lastSyncTime'),
   topicsDirectory: document.getElementById('topicsDirectory'),
@@ -65,15 +62,11 @@ const el = {
   readerScroll: document.getElementById('readerScroll'),
   articleView: document.getElementById('articleView'),
   articleTitle: document.getElementById('articleTitle'),
-  articleTags: document.getElementById('articleTags'),
   articleBody: document.getElementById('articleBody'),
+  articleBookmarkBtn: document.getElementById('articleBookmarkBtn'),
 
   readerBottomBar: document.getElementById('readerBottomBar'),
   readingProgressFill: document.getElementById('readingProgressFill'),
-  prevTopicBtn: document.getElementById('prevTopicBtn'),
-  nextTopicBtn: document.getElementById('nextTopicBtn'),
-  articleBookmarkBtn: document.getElementById('articleBookmarkBtn'),
-  bottomBookmarkIcon: document.getElementById('bottomBookmarkIcon'),
   openTocSheetBtn: document.getElementById('openTocSheetBtn'),
   tocBtnLabel: document.getElementById('tocBtnLabel'),
 
@@ -87,7 +80,6 @@ const el = {
   noteForm: document.getElementById('noteForm'),
   closeNoteModalBtn: document.getElementById('closeNoteModalBtn'),
   noteTitleInput: document.getElementById('noteTitleInput'),
-  noteTagsInput: document.getElementById('noteTagsInput'),
   noteContentInput: document.getElementById('noteContentInput'),
   downloadNoteBtn: document.getElementById('downloadNoteBtn'),
   toast: document.getElementById('toast'),
@@ -178,7 +170,55 @@ function showToast(message) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => {
     el.toast.hidden = true;
-  }, 3000);
+  }, 2600);
+}
+
+/* ---------------- Gujarati Person & Village Name Highlighter ---------------- */
+const PLACE_REGEX = new RegExp(
+  '(' +
+    'ગઢપુર|ગઢડે|ગઢડા|કંથકોટ|માણાવદર|ભુજ|ઝીંઝર|શિહોર|રામેશ્વર|તિરુપતિ|વેંકટાદ્રિ|' +
+    'વડતાલ|લોયા|સારંગપુર|જુનાગઢ|જૂનાગઢ|અમદાવાદ|ધોલેરા|કાશી|વૃંદાવન|દ્વારકા|અયોધ્યા|' +
+    'ભૂતપુરી|સિરપુર|બંગદેશ|ભાલપ્રદેશ|સોરઠ|કાઠિયાવાડ|' +
+    '[\\u0A80-\\u0AFF]{2,}(?:પુર|પુરી|નગર|ગઢ|કોટ|વદર)|' +
+    '[\\u0A80-\\u0AFF]{2,}\\s+ગામ(?:માં|ના|થી|ની|નું)?' +
+  ')',
+  'g'
+);
+
+const PERSON_REGEX = new RegExp(
+  '(' +
+    'શ્રીજીમહારાજ(?:ને|ના|નો|ની|નું|એ)?|શ્રીહરિ(?:ને|ના|નો|ની|નું|એ)?|' +
+    'નીલકંઠ\\s+વર્ણી(?:ને|ના|નો|ની|એ)?|નીલકંઠ\\s+બ્રહ્મચારી(?:ને|ના|એ)?|' +
+    'સ્વામિનારાયણ|પુરુષોત્તમ\\s+નારાયણ|બાલાજી\\s+ભગવાન|' +
+    '[\\u0A80-\\u0AFF]{2,}\\s+(?:ભક્ત|ભગત|સ્વામી|મહારાજ|ભટ્ટ|દવે|પટેલ|શાહ|શર્મા|દાસ)(?:ને|ના|નો|ની|નું|એ|ની|થી)?|' +
+    '[\\u0A80-\\u0AFF]{2,}(?:ભક્ત|ભગત|સ્વામી|ભાઈ|બહેન|દાસ)(?:ને|ના|નો|ની|નું|એ|થી)?|' +
+    'સેવકરામ(?:ને|ના|નો|એ)?|મંથરા(?:એ|ને)?|શકુનિ(?:એ|ને)?|પિબેક(?:ને|એ)?|દશરથ(?:ના|ને)?|કચરો|કચરા(?:ને|એ|ભાઈ)?' +
+  ')',
+  'g'
+);
+
+function highlightEntitiesInText(escapedText) {
+  let out = escapedText;
+  // Explicit markers if authored: [[@Person]] or [[#Place]]
+  out = out.replace(/\[\[@([^\]]+)\]\]/g, '<span class="name-person">$1</span>');
+  out = out.replace(/\[\[#([^\]]+)\]\]/g, '<span class="name-place">$1</span>');
+
+  // Split by HTML tags so we never replace inside tags
+  const parts = out.split(/(<[^>]+>)/g);
+  return parts
+    .map((part) => {
+      if (part.startsWith('<')) return part;
+      let res = part.replace(PLACE_REGEX, '<span class="name-place">$1</span>');
+      // Avoid double-wrapping inside already-created span
+      const subParts = res.split(/(<span[^>]*>.*?<\/span>)/g);
+      return subParts
+        .map((sp) => {
+          if (sp.startsWith('<span')) return sp;
+          return sp.replace(PERSON_REGEX, '<span class="name-person">$1</span>');
+        })
+        .join('');
+    })
+    .join('');
 }
 
 /* ---------------- Frontmatter & Markdown Parser ---------------- */
@@ -199,7 +239,7 @@ function parseFrontmatter(raw) {
   if (endIdx === -1) {
     return { meta: {}, body: normalized };
   }
-  const yamlBlock = normalized[4] ? normalized.slice(4, endIdx) : '';
+  const yamlBlock = normalized.slice(4, endIdx);
   const body = normalized.slice(endIdx + 5);
   const meta = {};
   for (const line of yamlBlock.split('\n')) {
@@ -220,11 +260,14 @@ function parseFrontmatter(raw) {
   return { meta, body };
 }
 
-function formatInlineMarkdown(text) {
+function formatInlineMarkdown(text, highlightNames = true) {
   let out = escapeHtml(text);
   out = out.replace(/`([^`]+)`/g, '<code>$1</code>');
   out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
   out = out.replace(/\*([^*]+)\*/g, '<em>$1</em>');
+  if (highlightNames) {
+    out = highlightEntitiesInText(out);
+  }
   return out;
 }
 
@@ -241,7 +284,7 @@ function renderMarkdown(mdText) {
       const joined = paragraphBuffer
         .map((ln) => {
           const hardBreak = /  $/.test(ln);
-          const clean = formatInlineMarkdown(ln.trim());
+          const clean = formatInlineMarkdown(ln.trim(), true);
           return hardBreak ? `${clean}<br />` : `${clean} `;
         })
         .join('')
@@ -261,7 +304,7 @@ function renderMarkdown(mdText) {
   const closeQuote = () => {
     if (quoteLines.length > 0) {
       const inner = quoteLines
-        .map((q) => formatInlineMarkdown(q))
+        .map((q) => formatInlineMarkdown(q, false))
         .join('<br />');
       html.push(`<blockquote><p>${inner}</p></blockquote>`);
       quoteLines = [];
@@ -295,7 +338,7 @@ function renderMarkdown(mdText) {
       const text = headingMatch[2].trim();
       const id = `sec-${headings.length + 1}`;
       headings.push({ level, text, id });
-      html.push(`<h${level} id="${id}">${formatInlineMarkdown(text)}</h${level}>`);
+      html.push(`<h${level} id="${id}">${formatInlineMarkdown(text, false)}</h${level}>`);
       continue;
     }
 
@@ -317,7 +360,7 @@ function renderMarkdown(mdText) {
         html.push('<ul>');
         inList = 'ul';
       }
-      html.push(`<li>${formatInlineMarkdown(ulMatch[1])}</li>`);
+      html.push(`<li>${formatInlineMarkdown(ulMatch[1], true)}</li>`);
       continue;
     }
 
@@ -329,7 +372,7 @@ function renderMarkdown(mdText) {
         html.push('<ol>');
         inList = 'ol';
       }
-      html.push(`<li>${formatInlineMarkdown(olMatch[1])}</li>`);
+      html.push(`<li>${formatInlineMarkdown(olMatch[1], true)}</li>`);
       continue;
     }
 
@@ -384,7 +427,6 @@ async function seedBundledTopicsIfEmpty() {
         seeded.push({
           id: item.id,
           title: meta.title || item.title || item.id,
-          tags: Array.isArray(meta.tags) ? meta.tags : item.tags || [],
           format: item.path.endsWith('.txt') ? '.txt' : '.md',
           path: item.path,
           updatedAt: item.updatedAt || '',
@@ -452,7 +494,6 @@ async function syncTopics(manual = false) {
         toSave.push({
           id: item.id,
           title: meta.title || item.title || item.id,
-          tags: Array.isArray(meta.tags) ? meta.tags : item.tags || [],
           format: item.path.endsWith('.txt') ? '.txt' : '.md',
           path: item.path,
           updatedAt: item.updatedAt || '',
@@ -500,7 +541,6 @@ async function loadTopicsFromDB() {
   const all = await dbGetAllTopics();
   all.sort((a, b) => a.title.localeCompare(b.title, 'gu'));
   state.topics = all;
-  renderTagFilterBar();
   applyFilters();
 
   if (state.activeTopicId) {
@@ -509,57 +549,14 @@ async function loadTopicsFromDB() {
   }
 }
 
-function renderTagFilterBar() {
-  const tagSet = new Set();
-  for (const t of state.topics) {
-    for (const tag of t.tags || []) {
-      if (tag) tagSet.add(tag);
-    }
-  }
-  const tags = [...tagSet].sort((a, b) => a.localeCompare(b, 'gu'));
-
-  if (tags.length === 0) {
-    el.tagFilterRow.hidden = true;
-    return;
-  }
-
-  el.tagFilterRow.hidden = false;
-  el.tagBar.innerHTML = '';
-
-  const allTagBtn = document.createElement('button');
-  allTagBtn.className = `tag-pill${state.activeTag === '' ? ' active' : ''}`;
-  allTagBtn.textContent = 'બધા ટેગ';
-  allTagBtn.addEventListener('click', () => {
-    state.activeTag = '';
-    renderTagFilterBar();
-    applyFilters();
-  });
-  el.tagBar.appendChild(allTagBtn);
-
-  for (const tag of tags) {
-    const btn = document.createElement('button');
-    btn.className = `tag-pill${state.activeTag === tag ? ' active' : ''}`;
-    btn.textContent = `#${tag}`;
-    btn.addEventListener('click', () => {
-      state.activeTag = state.activeTag === tag ? '' : tag;
-      renderTagFilterBar();
-      applyFilters();
-    });
-    el.tagBar.appendChild(btn);
-  }
-}
-
 function applyFilters() {
   const q = state.searchQuery.trim().toLowerCase();
   state.filteredTopics = state.topics.filter((t) => {
-    if (state.activeTag && !(t.tags || []).includes(state.activeTag)) {
-      return false;
-    }
     if (state.onlyBookmarks && !state.bookmarks.has(t.id)) {
       return false;
     }
     if (!q) return true;
-    const haystack = `${t.title} ${(t.tags || []).join(' ')} ${t.content}`.toLowerCase();
+    const haystack = `${t.title} ${t.content}`.toLowerCase();
     return haystack.includes(q);
   });
 
@@ -573,7 +570,7 @@ function renderTopicsDirectory() {
   if (state.filteredTopics.length === 0) {
     const empty = document.createElement('div');
     empty.className = 'empty-list';
-    empty.textContent = 'કોઈ ટોપિક મળ્યો નથી. શોધ કે ટેગ બદલીને જુઓ.';
+    empty.textContent = 'કોઈ ટોપિક મળ્યો નથી. શોધ બદલીને જુઓ.';
     el.topicsDirectory.appendChild(empty);
     return;
   }
@@ -582,11 +579,7 @@ function renderTopicsDirectory() {
     const card = document.createElement('button');
     card.className = 'topic-card';
     const isStarred = state.bookmarks.has(topic.id);
-    const plainExcerpt = topic.content.replace(/[#>*`\-]/g, '').trim().slice(0, 100);
-    const tagsHtml = (topic.tags || [])
-      .slice(0, 3)
-      .map((tg) => `<span class="mini-tag">#${escapeHtml(tg)}</span>`)
-      .join('');
+    const plainExcerpt = topic.content.replace(/[#>*`\-]/g, '').trim().slice(0, 105);
 
     card.innerHTML = `
       <div class="topic-card-header">
@@ -594,7 +587,6 @@ function renderTopicsDirectory() {
         ${isStarred ? '<span class="topic-card-star" title="બુકમાર્ક">★</span>' : ''}
       </div>
       <div class="topic-card-excerpt">${escapeHtml(plainExcerpt)}...</div>
-      ${tagsHtml ? `<div class="topic-card-footer"><div class="topic-card-tags">${tagsHtml}</div></div>` : ''}
     `;
 
     card.addEventListener('click', () => openTopic(topic.id));
@@ -639,22 +631,7 @@ function renderArticle(topic, scrollToTop = true) {
 
   const isBookmarked = state.bookmarks.has(topic.id);
   el.articleBookmarkBtn.setAttribute('aria-pressed', String(isBookmarked));
-  el.bottomBookmarkIcon.textContent = isBookmarked ? '★' : '☆';
-
-  el.articleTags.innerHTML = '';
-  for (const tag of topic.tags || []) {
-    const btn = document.createElement('button');
-    btn.className = 'tag-chip';
-    btn.textContent = `#${tag}`;
-    btn.title = `#${tag} ટેગના બધા ટોપિક જુઓ`;
-    btn.addEventListener('click', () => {
-      state.activeTag = tag;
-      renderTagFilterBar();
-      applyFilters();
-      showHomeScreen();
-    });
-    el.articleTags.appendChild(btn);
-  }
+  el.articleBookmarkBtn.textContent = isBookmarked ? '★' : '☆';
 
   if (topic.format === '.txt') {
     el.articleBody.innerHTML = `<div class="txt-plain">${escapeHtml(topic.content)}</div>`;
@@ -667,31 +644,79 @@ function renderArticle(topic, scrollToTop = true) {
 
   renderTocSheetList();
 
-  const idx = state.filteredTopics.findIndex((t) => t.id === topic.id);
-  const prev = idx > 0 ? state.filteredTopics[idx - 1] : null;
-  const next = idx >= 0 && idx < state.filteredTopics.length - 1 ? state.filteredTopics[idx + 1] : null;
-
-  el.prevTopicBtn.disabled = !prev;
-  el.prevTopicBtn.onclick = prev ? () => openTopic(prev.id) : null;
-
-  el.nextTopicBtn.disabled = !next;
-  el.nextTopicBtn.onclick = next ? () => openTopic(next.id) : null;
-
   if (scrollToTop) {
     el.readerScroll.scrollTo({ top: 0, behavior: 'auto' });
     el.readingProgressFill.style.width = '0%';
   }
 }
 
+/* ---------------- Swipe Left / Right for Next / Previous ---------------- */
+function navigateAdjacentTopic(direction) {
+  if (!state.activeTopicId || state.filteredTopics.length < 2) return;
+  const idx = state.filteredTopics.findIndex((t) => t.id === state.activeTopicId);
+  if (idx === -1) return;
+  const targetIdx = idx + direction;
+  if (targetIdx < 0) {
+    showToast('આ પહેલો ટોપિક છે');
+    return;
+  }
+  if (targetIdx >= state.filteredTopics.length) {
+    showToast('આ છેલ્લો ટોપિક છે');
+    return;
+  }
+  const nextTopic = state.filteredTopics[targetIdx];
+  openTopic(nextTopic.id);
+  showToast(nextTopic.title);
+}
+
+function setupSwipeNavigation() {
+  let startX = 0;
+  let startY = 0;
+  let tracking = false;
+
+  el.readerScroll.addEventListener(
+    'touchstart',
+    (e) => {
+      if (e.touches.length !== 1 || !el.tocSheet.hidden) {
+        tracking = false;
+        return;
+      }
+      startX = e.touches[0].clientX;
+      startY = e.touches[0].clientY;
+      tracking = true;
+    },
+    { passive: true }
+  );
+
+  el.readerScroll.addEventListener(
+    'touchend',
+    (e) => {
+      if (!tracking || e.changedTouches.length !== 1) return;
+      tracking = false;
+      const dx = e.changedTouches[0].clientX - startX;
+      const dy = e.changedTouches[0].clientY - startY;
+
+      if (Math.abs(dx) > 75 && Math.abs(dx) > Math.abs(dy) * 1.6) {
+        if (dx < 0) {
+          navigateAdjacentTopic(1); // Swipe left -> Next
+        } else {
+          navigateAdjacentTopic(-1); // Swipe right -> Previous
+        }
+      }
+    },
+    { passive: true }
+  );
+}
+
 /* ---------------- Bottom Sheet: વિષયસૂચિ ---------------- */
 function renderTocSheetList() {
   const headings = state.currentHeadings;
   if (headings.length === 0) {
-    el.openTocSheetBtn.hidden = true;
+    el.readerBottomBar.hidden = true;
     return;
   }
 
-  el.openTocSheetBtn.hidden = false;
+  el.readerBottomBar.hidden = false;
   el.tocBtnLabel.textContent = `વિષયસૂચિ (${headings.length})`;
   el.tocSheetCount.textContent = `${headings.length} મુદ્દા`;
   el.tocList.innerHTML = '';
@@ -701,7 +726,8 @@ function renderTocSheetList() {
     const btn = document.createElement('button');
     btn.className = `toc-item-btn level-${h.level}${state.activeHeadingId === h.id ? ' active' : ''}`;
     btn.dataset.headingId = h.id;
-    btn.innerHTML = `<span class="toc-item-bullet">${h.level <= 2 ? '◆' : '•'}</span><span>${escapeHtml(h.text)}</span>`;
+    const icon = h.level <= 2 ? '🪔' : '•';
+    btn.innerHTML = `<span class="toc-item-bullet">${icon}</span><span>${escapeHtml(h.text)}</span>`;
     btn.addEventListener('click', () => {
       closeTocSheet();
       const target = document.getElementById(h.id);
@@ -818,19 +844,11 @@ async function toggleBookmark(topicId) {
 }
 
 /* ---------------- Local Note Creation & Download ---------------- */
-function parseInputTags() {
-  return el.noteTagsInput.value
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean);
-}
-
 function buildMarkdownFileContent() {
   const title = el.noteTitleInput.value.trim() || 'નવો ટોપિક';
-  const tags = parseInputTags();
   const body = el.noteContentInput.value.trim();
 
-  return `---\ntitle: "${title}"\ntags: [${tags.join(', ')}]\n---\n\n${body}\n`;
+  return `---\ntitle: "${title}"\n---\n\n${body}\n`;
 }
 
 async function saveLocalNote(e) {
@@ -840,11 +858,9 @@ async function saveLocalNote(e) {
   if (!title || !content) return;
 
   const id = `draft-${Date.now()}`;
-  const tags = parseInputTags();
   const draft = {
     id,
     title,
-    tags: tags.length ? tags : ['ડ્રાફ્ટ'],
     format: '.md',
     path: '',
     updatedAt: new Date().toISOString(),
@@ -959,6 +975,7 @@ async function init() {
   el.closeTocSheetBtn.addEventListener('click', closeTocSheet);
   el.tocSheetBackdrop.addEventListener('click', closeTocSheet);
   el.readerScroll.addEventListener('scroll', handleReaderScroll, { passive: true });
+  setupSwipeNavigation();
 
   el.newNoteBtn.addEventListener('click', () => el.noteModal.showModal());
   el.closeNoteModalBtn.addEventListener('click', () => el.noteModal.close());

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'topic-katha-shell-v2';
+const CACHE_NAME = 'topic-katha-shell-v3';
 const DATA_CACHE_NAME = 'topic-katha-data-v1';
 
 const APP_SHELL_ASSETS = [
