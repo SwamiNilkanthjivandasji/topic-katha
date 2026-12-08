@@ -1,27 +1,31 @@
 {
-  "generatedAt": "2026-12-08T12:48:58Z",
+  "generatedAt": "2026-12-08T13:05:39Z",
   "topics": [
     {
-      "id": "ભગવાનની દયાળુતા",
+      "id": "vishay/ભગવાનની દયાળુતા",
       "title": "ભગવાન સ્વામિનારાયણની દયાળુતા",
+      "section": "vishay",
       "path": "./topics/ભગવાનની દયાળુતા.md",
       "updatedAt": "152ffbbe47a0"
     },
     {
-      "id": "સત્સંગ દ્રઢ રાખવા વિષે",
+      "id": "vishay/સત્સંગ દ્રઢ રાખવા વિષે",
       "title": "સત્સંગ દ્રઢ રાખવા વિષે",
+      "section": "vishay",
       "path": "./topics/સત્સંગ દ્રઢ રાખવા વિષે.md",
       "updatedAt": "22fe427cbb5e"
     },
     {
-      "id": "સદાચાર",
+      "id": "vishay/સદાચાર",
       "title": "સદાચાર: બાહ્ય અને આંતરિક",
+      "section": "vishay",
       "path": "./topics/સદાચાર.md",
       "updatedAt": "f93402deef98"
     },
     {
-      "id": "હરિનું ધાર્યું થાય",
+      "id": "vishay/હરિનું ધાર્યું થાય",
       "title": "હરિનું ધાર્યું થાય તે વિષે",
+      "section": "vishay",
       "path": "./topics/હરિનું ધાર્યું થાય.md",
       "updatedAt": "172c1bff32f0"
     }

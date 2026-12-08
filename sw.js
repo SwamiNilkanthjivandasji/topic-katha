@@ -1,4 +1,4 @@
-const CACHE_NAME = 'topic-katha-shell-v7';
+const CACHE_NAME = 'topic-katha-shell-v8';
 const DATA_CACHE_NAME = 'topic-katha-data-v1';
 
 const APP_SHELL_ASSETS = [
@@ -43,7 +43,7 @@ self.addEventListener('fetch', (event) => {
 
   // Network-first for topics/ data so online sync always gets fresh content,
   // with offline fallback from DATA_CACHE_NAME
-  if (url.pathname.includes('/topics/')) {
+  if (url.pathname.includes('/topics/') || url.pathname.includes('/shastra/')) {
     event.respondWith(
       fetch(request)
         .then((response) => {

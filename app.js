@@ -23,6 +23,7 @@ const state = {
   topics: [],
   filteredTopics: [],
   activeTopicId: null,
+  activeSection: 'vishay',
   searchQuery: '',
   onlyBookmarks: false,
   bookmarks: new Set(),
@@ -52,6 +53,8 @@ const el = {
   newNoteBtn: document.getElementById('newNoteBtn'),
 
   homeView: document.getElementById('homeView'),
+  tabVishay: document.getElementById('tabVishay'),
+  tabShastra: document.getElementById('tabShastra'),
   searchInput: document.getElementById('searchInput'),
   clearSearchBtn: document.getElementById('clearSearchBtn'),
   bookmarkFilterBtn: document.getElementById('bookmarkFilterBtn'),
@@ -309,32 +312,10 @@ function renderMarkdown(mdText) {
     }
   };
 
-  const formatQuoteLineWithCommaBreaks = (rawQuote) => {
-    // Split on comma only if remaining part after comma is > 10 chars and doesn't start with a digit
-    const segments = rawQuote.split(',');
-    if (segments.length <= 1) return formatInlineMarkdown(rawQuote, false);
-
-    let out = '';
-    for (let i = 0; i < segments.length; i++) {
-      const seg = segments[i];
-      out += formatInlineMarkdown(seg, false);
-      if (i < segments.length - 1) {
-        const restAfter = segments.slice(i + 1).join(',').trim();
-        const startsWithDigit = /^[0-9\u0AE6-\u0AEF]/.test(restAfter);
-        if (!startsWithDigit && restAfter.length > 10) {
-          out += ',<br />';
-        } else {
-          out += ',';
-        }
-      }
-    }
-    return out;
-  };
-
   const closeQuote = () => {
     if (quoteLines.length > 0) {
       const inner = quoteLines
-        .map((q) => formatQuoteLineWithCommaBreaks(q))
+        .map((q) => formatInlineMarkdown(q, false))
         .join('<br />');
       html.push(`<blockquote><p>${inner}</p></blockquote>`);
       quoteLines = [];
@@ -457,6 +438,7 @@ async function seedBundledTopicsIfEmpty() {
         seeded.push({
           id: item.id,
           title: meta.title || item.title || item.id,
+          section: item.section || 'vishay',
           format: item.path.endsWith('.txt') ? '.txt' : '.md',
           path: item.path,
           updatedAt: item.updatedAt || '',
@@ -524,6 +506,7 @@ async function syncTopics(manual = false) {
         toSave.push({
           id: item.id,
           title: meta.title || item.title || item.id,
+          section: item.section || 'vishay',
           format: item.path.endsWith('.txt') ? '.txt' : '.md',
           path: item.path,
           updatedAt: item.updatedAt || '',
@@ -579,9 +562,22 @@ async function loadTopicsFromDB() {
   }
 }
 
+function setActiveSection(section) {
+  state.activeSection = section;
+  el.tabVishay.classList.toggle('active', section === 'vishay');
+  el.tabVishay.setAttribute('aria-selected', String(section === 'vishay'));
+  el.tabShastra.classList.toggle('active', section === 'shastra');
+  el.tabShastra.setAttribute('aria-selected', String(section === 'shastra'));
+  applyFilters();
+}
+
 function applyFilters() {
   const q = state.searchQuery.trim().toLowerCase();
   state.filteredTopics = state.topics.filter((t) => {
+    const sec = t.section || 'vishay';
+    if (sec !== state.activeSection) {
+      return false;
+    }
     if (state.onlyBookmarks && !state.bookmarks.has(t.id)) {
       return false;
     }
@@ -985,6 +981,7 @@ async function saveLocalNote(e) {
   const draft = {
     id,
     title,
+    section: state.activeSection,
     format: '.md',
     path: '',
     updatedAt: new Date().toISOString(),
@@ -1062,6 +1059,8 @@ async function init() {
   if (lastSync) el.lastSyncTime.textContent = `છેલ્લું સિંક: ${lastSync}`;
 
   el.backToListBtn.addEventListener('click', () => showHomeScreen());
+  el.tabVishay.addEventListener('click', () => setActiveSection('vishay'));
+  el.tabShastra.addEventListener('click', () => setActiveSection('shastra'));
 
   el.searchInput.addEventListener('input', () => {
     state.searchQuery = el.searchInput.value;

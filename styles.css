@@ -315,6 +315,38 @@ textarea {
   gap: 10px;
 }
 
+.section-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 5px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.section-tab {
+  border: none;
+  background: transparent;
+  color: var(--ink-secondary);
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  font-size: 0.96rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.section-tab:hover {
+  color: var(--ink-primary);
+}
+
+.section-tab.active {
+  background: var(--bg-surface);
+  color: var(--accent);
+  box-shadow: var(--shadow-sm);
+}
+
 .search-row {
   display: flex;
   gap: 10px;
@@ -716,18 +748,18 @@ textarea {
   font-weight: 700;
 }
 
-/* Sacred Shloka / Vachanamrut Quote Card */
+/* Sacred Shloka / Vachanamrut Quote Card — wide to fit full verse line */
 .article-body blockquote {
   position: relative;
-  margin: 0.95em 0;
-  padding: 13px 18px;
+  margin: 0.9em -14px;
+  padding: 12px 10px;
   background: var(--bg-quote);
   border: 1px solid var(--border-quote);
   border-radius: var(--radius-md);
   color: var(--ink-quote);
   font-weight: 700;
-  font-size: 1.02em;
-  line-height: 1.62;
+  font-size: 0.93em;
+  line-height: 1.56;
   text-align: center;
   box-shadow: var(--shadow-sm);
 }
@@ -1084,12 +1116,18 @@ body.katha-mode .article-view {
   }
 
   .reader-scroll {
-    padding: 0 10px calc(var(--bottom-bar-height) + 32px);
+    padding: 0 6px calc(var(--bottom-bar-height) + 32px);
   }
 
   .article-view {
-    padding: 22px 18px 32px;
+    padding: 20px 14px 32px;
     border-radius: var(--radius-md);
+  }
+
+  .article-body blockquote {
+    margin: 0.85em -8px;
+    padding: 11px 8px;
+    font-size: clamp(14.5px, 3.85vw, 18px);
   }
 
   .article-title {

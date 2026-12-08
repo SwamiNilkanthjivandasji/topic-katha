@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Scan topics/ for .md and .txt files and regenerate topics/index.json."""
+"""Scan topics/ (વિષયવાર) and shastra/ (શાસ્ત્ર કથા) for .md/.txt and regenerate topics/index.json."""
 
 import hashlib
 import json
@@ -8,6 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 TOPICS_DIR = ROOT / "topics"
+SHASTRA_DIR = ROOT / "shastra"
 INDEX_PATH = TOPICS_DIR / "index.json"
 
 
@@ -38,13 +39,15 @@ def parse_frontmatter(text: str):
     return meta, body
 
 
-def main():
-    items = []
-    for path in sorted(TOPICS_DIR.rglob("*")):
+def scan_folder(folder: Path, section: str):
+    if not folder.exists():
+        return []
+    found = []
+    for path in sorted(folder.rglob("*")):
         if not path.is_file() or path.suffix.lower() not in {".md", ".txt"}:
             continue
-        rel = path.relative_to(TOPICS_DIR)
-        topic_id = rel.with_suffix("").as_posix()
+        rel = path.relative_to(folder)
+        topic_id = f"{section}/{rel.with_suffix('').as_posix()}"
         raw = path.read_text(encoding="utf-8")
         meta, body = parse_frontmatter(raw)
 
@@ -54,15 +57,20 @@ def main():
         )
         content_hash = hashlib.sha256(raw.encode("utf-8")).hexdigest()[:12]
 
-        items.append(
+        found.append(
             {
                 "id": topic_id,
                 "title": meta.get("title") or first_line,
-                "path": f"./topics/{rel.as_posix()}",
+                "section": section,
+                "path": f"./{folder.name}/{rel.as_posix()}",
                 "updatedAt": content_hash,
             }
         )
+    return found
 
+
+def main():
+    items = scan_folder(TOPICS_DIR, "vishay") + scan_folder(SHASTRA_DIR, "shastra")
     payload = {
         "generatedAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "topics": items,

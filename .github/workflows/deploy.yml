@@ -6,6 +6,8 @@ on:
     paths:
       - "topics/**/*.md"
       - "topics/**/*.txt"
+      - "shastra/**/*.md"
+      - "shastra/**/*.txt"
       - "scripts/build_index.py"
   workflow_dispatch:
 
