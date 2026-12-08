@@ -25,9 +25,8 @@ from pathlib import Path
 W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 W = f"{{{W_NS}}}"
 
-DEFAULT_H1_STYLES = {"title", "center bold red"}
 DEFAULT_H2_STYLES = {"main heading", "mainheading", "heading1", "heading 1"}
-DEFAULT_H3_STYLES = {"second heading", "secondheading", "heading2", "heading 2", "heading3", "heading 3", "subtitle"}
+DEFAULT_H3_STYLES = {"second heading", "secondheading", "heading2", "heading 2", "heading3", "heading 3", "subtitle", "title", "center bold red"}
 DEFAULT_QUOTE_STYLES = {"shlok", "shloka", "sakhi", "kadi", "quote", "intensequote", "intense quote", "blocktext", "verse"}
 
 
@@ -113,7 +112,6 @@ def inspect_docx_styles(docx_path: Path):
 
 def convert_docx_to_md(
     docx_path: Path,
-    h1_styles: set[str],
     h2_styles: set[str],
     h3_styles: set[str],
     quote_styles: set[str],
@@ -123,8 +121,8 @@ def convert_docx_to_md(
         doc = ET.fromstring(zf.read("word/document.xml"))
         body = doc.find(f"{W}body")
 
+        # Always use the exact .docx filename (without extension) as title
         title = docx_path.stem
-        title_found = False
         md_lines: list[str] = []
 
         for p in body.findall(f"{W}p"):
@@ -144,11 +142,6 @@ def convert_docx_to_md(
 
             sname_lower = style_map.get(sid, sid).lower()
             sid_lower = sid.lower()
-
-            if not title_found and (sname_lower in h1_styles or sid_lower in h1_styles):
-                title = txt.replace("**", "").strip()
-                title_found = True
-                continue
 
             if sname_lower in h2_styles or sid_lower in h2_styles:
                 clean = txt.replace("**", "").strip()
@@ -195,7 +188,6 @@ def main():
             inspect_docx_styles(f)
         return
 
-    h1 = DEFAULT_H1_STYLES | {s.strip().lower() for s in args.h1_styles.split(",") if s.strip()}
     h2 = DEFAULT_H2_STYLES | {s.strip().lower() for s in args.h2_styles.split(",") if s.strip()}
     h3 = DEFAULT_H3_STYLES | {s.strip().lower() for s in args.h3_styles.split(",") if s.strip()}
     quotes = DEFAULT_QUOTE_STYLES | {s.strip().lower() for s in args.quote_styles.split(",") if s.strip()}
@@ -205,7 +197,7 @@ def main():
     for f in files:
         if f.name.startswith("~$") or f.stem.endswith(" - Copy"):
             continue
-        md_content = convert_docx_to_md(f, h1, h2, h3, quotes)
+        md_content = convert_docx_to_md(f, h2, h3, quotes)
         rel = f.relative_to(args.input) if is_dir_input else Path(f.name)
         out_path = args.out / rel.with_suffix(".md")
         out_path.parent.mkdir(parents=True, exist_ok=True)
