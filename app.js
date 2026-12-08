@@ -404,7 +404,7 @@ function updateConnectionUI() {
 
 function resolveTopicUrl(baseUrl, relPath) {
   const clean = relPath.replace(/^\.\//, '');
-  return `${baseUrl}/${clean}`;
+  return encodeURI(`${baseUrl}/${clean}`);
 }
 
 async function seedBundledTopicsIfEmpty() {
@@ -420,7 +420,7 @@ async function seedBundledTopicsIfEmpty() {
 
     await Promise.all(
       items.map(async (item) => {
-        const fRes = await fetch(item.path);
+        const fRes = await fetch(encodeURI(item.path));
         if (!fRes.ok) return;
         const rawText = await fRes.text();
         const { meta, body } = parseFrontmatter(rawText);

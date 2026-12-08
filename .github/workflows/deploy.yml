@@ -1,25 +1,20 @@
-name: Build Index and Deploy GitHub Pages
+name: Update Topics Index
 
 on:
   push:
     branches: ["main"]
+    paths:
+      - "topics/**/*.md"
+      - "topics/**/*.txt"
+      - "scripts/build_index.py"
   workflow_dispatch:
 
 permissions:
   contents: write
-  pages: write
-  id-token: write
-
-concurrency:
-  group: "pages"
-  cancel-in-progress: true
 
 jobs:
-  build-and-deploy:
+  update-index:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -41,17 +36,3 @@ jobs:
             git commit -m "chore: update topics/index.json"
             git push
           fi
-
-      - name: Setup Pages
-        uses: actions/configure-pages@v5
-        with:
-          enablement: true
-
-      - name: Upload artifact
-        uses: actions/upload-pages-artifact@v3
-        with:
-          path: "."
-
-      - name: Deploy to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@v4
