@@ -66,7 +66,6 @@ const el = {
   articleBookmarkBtn: document.getElementById('articleBookmarkBtn'),
 
   readerBottomBar: document.getElementById('readerBottomBar'),
-  readingProgressFill: document.getElementById('readingProgressFill'),
   openTocSheetBtn: document.getElementById('openTocSheetBtn'),
   tocBtnLabel: document.getElementById('tocBtnLabel'),
 
@@ -174,25 +173,35 @@ function showToast(message) {
 }
 
 /* ---------------- Gujarati Person & Village Name Highlighter ---------------- */
+const GUJ_MATRAS = '[\\u0A81-\\u0A83\\u0ABE-\\u0ACC\\u0ACD]*';
+const GUJ_SUFFIX = '(?:ને|ના|નો|ની|નું|નાં|થી|માં|એ|ઓ)?';
+const GUJ_END = `${GUJ_MATRAS}${GUJ_SUFFIX}(?=$|[^\\u0A80-\\u0AFF])`;
+
 const PLACE_REGEX = new RegExp(
-  '(' +
-    'ગઢપુર|ગઢડે|ગઢડા|કંથકોટ|માણાવદર|ભુજ|ઝીંઝર|શિહોર|રામેશ્વર|તિરુપતિ|વેંકટાદ્રિ|' +
-    'વડતાલ|લોયા|સારંગપુર|જુનાગઢ|જૂનાગઢ|અમદાવાદ|ધોલેરા|કાશી|વૃંદાવન|દ્વારકા|અયોધ્યા|' +
-    'ભૂતપુરી|સિરપુર|બંગદેશ|ભાલપ્રદેશ|સોરઠ|કાઠિયાવાડ|' +
-    '[\\u0A80-\\u0AFF]{2,}(?:પુર|પુરી|નગર|ગઢ|કોટ|વદર)|' +
-    '[\\u0A80-\\u0AFF]{2,}\\s+ગામ(?:માં|ના|થી|ની|નું)?' +
+  '(^|[^\\u0A80-\\u0AFF])(' +
+    '(?:' +
+      'ગઢપુર|ગઢડ|કંથકોટ|માણાવદર|ભુજ|ઝીંઝર|શિહોર|રામેશ્વર|તિરુપતિ|વેંકટાદ્રિ|' +
+      'વડતાલ|લોયા|સારંગપુર|જુનાગઢ|જૂનાગઢ|અમદાવાદ|ધોલેરા|કાશી|વૃંદાવન|દ્વારકા|અયોધ્યા|' +
+      'ભૂતપુરી|સિરપુર|બંગદેશ|ભાલપ્રદેશ|સોરઠ|કાઠિયાવાડ|' +
+      '[\\u0A80-\\u0AFF]{2,}(?:પુર|પુરી|નગર|ગઢ|કોટ|વદર)|' +
+      '[\\u0A80-\\u0AFF]{2,}\\s+ગામ' +
+    ')' +
+    GUJ_END +
   ')',
   'g'
 );
 
 const PERSON_REGEX = new RegExp(
-  '(' +
-    'શ્રીજીમહારાજ(?:ને|ના|નો|ની|નું|એ)?|શ્રીહરિ(?:ને|ના|નો|ની|નું|એ)?|' +
-    'નીલકંઠ\\s+વર્ણી(?:ને|ના|નો|ની|એ)?|નીલકંઠ\\s+બ્રહ્મચારી(?:ને|ના|એ)?|' +
-    'સ્વામિનારાયણ|પુરુષોત્તમ\\s+નારાયણ|બાલાજી\\s+ભગવાન|' +
-    '[\\u0A80-\\u0AFF]{2,}\\s+(?:ભક્ત|ભગત|સ્વામી|મહારાજ|ભટ્ટ|દવે|પટેલ|શાહ|શર્મા|દાસ)(?:ને|ના|નો|ની|નું|એ|ની|થી)?|' +
-    '[\\u0A80-\\u0AFF]{2,}(?:ભક્ત|ભગત|સ્વામી|ભાઈ|બહેન|દાસ)(?:ને|ના|નો|ની|નું|એ|થી)?|' +
-    'સેવકરામ(?:ને|ના|નો|એ)?|મંથરા(?:એ|ને)?|શકુનિ(?:એ|ને)?|પિબેક(?:ને|એ)?|દશરથ(?:ના|ને)?|કચરો|કચરા(?:ને|એ|ભાઈ)?' +
+  '(^|[^\\u0A80-\\u0AFF])(' +
+    '(?:' +
+      'શ્રીજીમહારાજ|શ્રીહરિ|મહારાજ|' +
+      'નીલકંઠ\\s+વર્ણી|નીલકંઠ\\s+બ્રહ્મચારી|' +
+      'સ્વામિનારાયણ|પુરુષોત્તમ\\s+નારાયણ|બાલાજી\\s+ભગવાન|' +
+      '[\\u0A80-\\u0AFF]{2,}\\s+(?:ભક્ત|ભગત|સ્વામી|મહારાજ|ભટ્ટ|દવે|પટેલ|શાહ|શર્મા|દાસ)|' +
+      '[\\u0A80-\\u0AFF]{2,}(?:ભક્ત|ભગત|સ્વામી|ભાઈ|બહેન|દાસ)|' +
+      'સેવકરામ|મંથરા|શકુનિ|પિબેક|દશરથ|કચર|માવા|ખોડા' +
+    ')' +
+    GUJ_END +
   ')',
   'g'
 );
@@ -208,13 +217,12 @@ function highlightEntitiesInText(escapedText) {
   return parts
     .map((part) => {
       if (part.startsWith('<')) return part;
-      let res = part.replace(PLACE_REGEX, '<span class="name-place">$1</span>');
-      // Avoid double-wrapping inside already-created span
+      const res = part.replace(PLACE_REGEX, '$1<span class="name-place">$2</span>');
       const subParts = res.split(/(<span[^>]*>.*?<\/span>)/g);
       return subParts
         .map((sp) => {
           if (sp.startsWith('<span')) return sp;
-          return sp.replace(PERSON_REGEX, '<span class="name-person">$1</span>');
+          return sp.replace(PERSON_REGEX, '$1<span class="name-person">$2</span>');
         })
         .join('');
     })
@@ -646,7 +654,8 @@ function renderArticle(topic, scrollToTop = true) {
 
   if (scrollToTop) {
     el.readerScroll.scrollTo({ top: 0, behavior: 'auto' });
-    el.readingProgressFill.style.width = '0%';
+    el.readerBottomBar.classList.remove('toc-hidden');
+    lastReaderScrollTop = 0;
   }
 }
 
@@ -769,10 +778,20 @@ function updateActiveHeadingHighlight() {
   }
 }
 
+let lastReaderScrollTop = 0;
+
 function handleReaderScroll() {
-  const maxScroll = el.readerScroll.scrollHeight - el.readerScroll.clientHeight;
-  const pct = maxScroll > 0 ? Math.min(100, Math.round((el.readerScroll.scrollTop / maxScroll) * 100)) : 0;
-  el.readingProgressFill.style.width = `${pct}%`;
+  const st = el.readerScroll.scrollTop;
+  if (st <= 24) {
+    el.readerBottomBar.classList.remove('toc-hidden');
+  } else if (st > lastReaderScrollTop + 8) {
+    // Scrolling content up (reading down) -> hide floating pill
+    el.readerBottomBar.classList.add('toc-hidden');
+  } else if (st < lastReaderScrollTop - 8) {
+    // Scrolling content down (scrolling up) -> show floating pill
+    el.readerBottomBar.classList.remove('toc-hidden');
+  }
+  lastReaderScrollTop = st;
 }
 
 /* ---------------- User Controls ---------------- */
