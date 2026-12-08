@@ -4,19 +4,9 @@
 
 const DB_NAME = 'topic-katha-db';
 const DB_VERSION = 1;
-const GITHUB_PAGES_BASE = 'https://swaminilkanthjivandasji.github.io/topic-katha';
-
-function isNativeApp() {
-  return Boolean(
-    window.Capacitor?.isNativePlatform?.() ||
-      location.protocol === 'capacitor:' ||
-      location.protocol === 'file:'
-  );
-}
-
-function getSyncBaseUrl() {
-  return isNativeApp() ? GITHUB_PAGES_BASE : '.';
-}
+const FIREBASE_API_KEY = 'AIzaSyBDCA0DSu-JQ4SoBVg-V8Ab4N-5KnQilbY';
+const FIREBASE_PROJECT_ID = 'katha-b3438';
+const AUTH_STORAGE_KEY = 'katha_firebase_auth';
 
 // App State
 const state = {
@@ -52,6 +42,14 @@ const el = {
   themeToggleBtn: document.getElementById('themeToggleBtn'),
   readerThemeBtn: document.getElementById('readerThemeBtn'),
   newNoteBtn: document.getElementById('newNoteBtn'),
+  logoutBtn: document.getElementById('logoutBtn'),
+
+  loginView: document.getElementById('loginView'),
+  loginForm: document.getElementById('loginForm'),
+  loginEmailInput: document.getElementById('loginEmailInput'),
+  loginPasswordInput: document.getElementById('loginPasswordInput'),
+  loginError: document.getElementById('loginError'),
+  loginSubmitBtn: document.getElementById('loginSubmitBtn'),
 
   homeView: document.getElementById('homeView'),
   tabVishay: document.getElementById('tabVishay'),
@@ -402,7 +400,75 @@ function renderMarkdown(mdText) {
   return { html: html.join('\n'), headings };
 }
 
-/* ---------------- Sync Engine (PWA + APK) ---------------- */
+/* ---------------- Firebase Auth & Firestore Sync Engine ---------------- */
+function getStoredAuth() {
+  try {
+    const raw = localStorage.getItem(AUTH_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveStoredAuth(auth) {
+  localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(auth));
+}
+
+function clearStoredAuth() {
+  localStorage.removeItem(AUTH_STORAGE_KEY);
+}
+
+async function signInWithEmailPassword(email, password) {
+  const url = `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${FIREBASE_API_KEY}`;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password, returnSecureToken: true }),
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data?.error?.message || 'LOGIN_FAILED');
+  }
+  const auth = {
+    idToken: data.idToken,
+    refreshToken: data.refreshToken,
+    expiresAt: Date.now() + Number(data.expiresIn || 3600) * 1000,
+    email: data.email,
+  };
+  saveStoredAuth(auth);
+  return auth;
+}
+
+async function getValidIdToken() {
+  const auth = getStoredAuth();
+  if (!auth?.refreshToken) return null;
+  if (auth.idToken && Date.now() < (auth.expiresAt || 0) - 60000) {
+    return auth.idToken;
+  }
+  const url = `https://securetoken.googleapis.com/v1/token?key=${FIREBASE_API_KEY}`;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: `grant_type=refresh_token&refresh_token=${encodeURIComponent(auth.refreshToken)}`,
+  });
+  if (!res.ok) {
+    if (res.status === 400 || res.status === 401) {
+      clearStoredAuth();
+      showLoginScreen();
+    }
+    throw new Error('TOKEN_REFRESH_FAILED');
+  }
+  const data = await res.json();
+  const updated = {
+    ...auth,
+    idToken: data.id_token,
+    refreshToken: data.refresh_token || auth.refreshToken,
+    expiresAt: Date.now() + Number(data.expires_in || 3600) * 1000,
+  };
+  saveStoredAuth(updated);
+  return updated.idToken;
+}
+
 function updateConnectionUI() {
   const online = navigator.onLine;
   el.statusDot.className = 'status-dot';
@@ -417,52 +483,51 @@ function updateConnectionUI() {
   }
 }
 
-function resolveTopicUrl(baseUrl, relPath) {
-  const clean = relPath.replace(/^\.\//, '');
-  return encodeURI(`${baseUrl}/${clean}`);
+function readFsStr(fields, key, fallback = '') {
+  return fields?.[key]?.stringValue ?? fallback;
 }
 
-async function seedBundledTopicsIfEmpty() {
-  const existing = await dbGetAllTopics();
-  if (existing.length > 0) return;
+async function listFirestoreKathaMeta(idToken) {
+  const docs = [];
+  let pageToken = '';
+  const base = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/(default)/documents/kathas`;
 
-  try {
-    const res = await fetch('./topics/index.json');
-    if (!res.ok) return;
-    const indexData = await res.json();
-    const items = Array.isArray(indexData.topics) ? indexData.topics : [];
-    const seeded = [];
+  do {
+    const params = new URLSearchParams({ pageSize: '300' });
+    params.append('mask.fieldPaths', 'title');
+    params.append('mask.fieldPaths', 'section');
+    params.append('mask.fieldPaths', 'folderPath');
+    params.append('mask.fieldPaths', 'format');
+    params.append('mask.fieldPaths', 'updatedAt');
+    if (pageToken) params.set('pageToken', pageToken);
 
-    await Promise.all(
-      items.map(async (item) => {
-        const fRes = await fetch(encodeURI(item.path));
-        if (!fRes.ok) return;
-        const rawText = await fRes.text();
-        const { meta, body } = parseFrontmatter(rawText);
-        seeded.push({
-          id: item.id,
-          title: meta.title || item.title || item.id,
-          section: item.section || 'vishay',
-          format: item.path.endsWith('.txt') ? '.txt' : '.md',
-          path: item.path,
-          updatedAt: item.updatedAt || '',
-          content: body,
-          isLocalDraft: false,
-        });
-      })
-    );
-
-    if (seeded.length > 0) {
-      await dbPutTopics(seeded);
-      await loadTopicsFromDB();
+    const res = await fetch(`${base}?${params.toString()}`, {
+      headers: { Authorization: `Bearer ${idToken}` },
+      cache: 'no-store',
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    if (Array.isArray(data.documents)) {
+      docs.push(...data.documents);
     }
-  } catch (err) {
-    console.warn('Bundled seed skipped:', err);
-  }
+    pageToken = data.nextPageToken || '';
+  } while (pageToken);
+
+  return docs;
+}
+
+async function fetchFirestoreKathaDoc(docName, idToken) {
+  const res = await fetch(`https://firestore.googleapis.com/v1/${docName}`, {
+    headers: { Authorization: `Bearer ${idToken}` },
+    cache: 'no-store',
+  });
+  if (!res.ok) return null;
+  return res.json();
 }
 
 async function syncTopics(manual = false) {
   if (state.isSyncing) return;
+  if (!getStoredAuth()) return;
   if (!navigator.onLine) {
     updateConnectionUI();
     if (manual) showToast('ઇન્ટરનેટ નથી — ઓફલાઇન ડેટા બતાવી રહ્યા છીએ');
@@ -473,52 +538,51 @@ async function syncTopics(manual = false) {
   updateConnectionUI();
 
   try {
-    const baseUrl = getSyncBaseUrl();
-    const cacheBust = `t=${Date.now()}`;
-    const indexRes = await fetch(`${baseUrl}/topics/index.json?${cacheBust}`, {
-      cache: 'no-store',
-    });
-    if (!indexRes.ok) throw new Error(`HTTP ${indexRes.status}`);
+    const idToken = await getValidIdToken();
+    if (!idToken) return;
 
-    const indexData = await indexRes.json();
-    const remoteItems = Array.isArray(indexData.topics) ? indexData.topics : [];
-
+    const remoteMetaDocs = await listFirestoreKathaMeta(idToken);
     const existingTopics = await dbGetAllTopics();
     const existingMap = new Map(existingTopics.map((t) => [t.id, t]));
 
-    const toSave = [];
+    const toFetch = [];
     const validRemoteIds = new Set();
 
-    await Promise.all(
-      remoteItems.map(async (item) => {
-        validRemoteIds.add(item.id);
-        const existing = existingMap.get(item.id);
-        const needsFetch =
-          !existing ||
-          !existing.content ||
-          existing.updatedAt !== item.updatedAt ||
-          existing.path !== item.path;
+    for (const doc of remoteMetaDocs) {
+      const docId = doc.name.split('/').pop();
+      validRemoteIds.add(docId);
+      const fields = doc.fields || {};
+      const updatedAt = readFsStr(fields, 'updatedAt');
+      const existing = existingMap.get(docId);
 
-        if (!needsFetch) return;
+      if (!existing || !existing.content || existing.updatedAt !== updatedAt) {
+        toFetch.push(doc.name);
+      }
+    }
 
-        const fileUrl = `${resolveTopicUrl(baseUrl, item.path)}?${cacheBust}`;
-        const fileRes = await fetch(fileUrl, { cache: 'no-store' });
-        if (!fileRes.ok) return;
-        const rawText = await fileRes.text();
-        const { meta, body } = parseFrontmatter(rawText);
-
+    const toSave = [];
+    // Fetch in batches of 10 so sync stays fast and polite
+    for (let i = 0; i < toFetch.length; i += 10) {
+      const batch = toFetch.slice(i, i + 10);
+      const results = await Promise.all(
+        batch.map((name) => fetchFirestoreKathaDoc(name, idToken))
+      );
+      for (const fullDoc of results) {
+        if (!fullDoc) continue;
+        const docId = fullDoc.name.split('/').pop();
+        const f = fullDoc.fields || {};
         toSave.push({
-          id: item.id,
-          title: meta.title || item.title || item.id,
-          section: item.section || 'vishay',
-          format: item.path.endsWith('.txt') ? '.txt' : '.md',
-          path: item.path,
-          updatedAt: item.updatedAt || '',
-          content: body,
+          id: docId,
+          title: readFsStr(f, 'title', docId),
+          section: readFsStr(f, 'section', 'vishay'),
+          folderPath: readFsStr(f, 'folderPath', ''),
+          format: readFsStr(f, 'format', '.md'),
+          updatedAt: readFsStr(f, 'updatedAt', ''),
+          content: readFsStr(f, 'content', ''),
           isLocalDraft: false,
         });
-      })
-    );
+      }
+    }
 
     if (toSave.length > 0) {
       await dbPutTopics(toSave);
@@ -538,12 +602,12 @@ async function syncTopics(manual = false) {
     if (manual || toSave.length > 0) {
       showToast(
         toSave.length > 0
-          ? `${toSave.length} ટોપિક સફળતાપૂર્વક સિંક થયા!`
-          : 'બધા ટોપિક પહેલેથી અપડેટ છે'
+          ? `${toSave.length} કથા સફળતાપૂર્વક સિંક થઈ!`
+          : 'બધી કથાઓ પહેલેથી અપડેટ છે'
       );
     }
   } catch (err) {
-    console.warn('Sync skipped or failed:', err);
+    console.warn('Firestore sync failed:', err);
     if (manual) {
       showToast('સિંક કરવામાં સમસ્યા આવી, ઓફલાઇન ડેટા ચાલુ છે');
     }
@@ -551,6 +615,22 @@ async function syncTopics(manual = false) {
     state.isSyncing = false;
     updateConnectionUI();
   }
+}
+
+function showLoginScreen() {
+  el.loginView.hidden = false;
+  el.homeView.hidden = true;
+  el.readerScroll.hidden = true;
+  el.readerBottomBar.hidden = true;
+  el.logoutBtn.hidden = true;
+  el.syncNowBtn.hidden = true;
+}
+
+function hideLoginScreen() {
+  el.loginView.hidden = true;
+  el.homeView.hidden = false;
+  el.logoutBtn.hidden = false;
+  el.syncNowBtn.hidden = false;
 }
 
 /* ---------------- Rendering Main Screen & Reader ---------------- */
@@ -577,10 +657,12 @@ function setActiveSection(section) {
 }
 
 function getTopicFolderParts(topic) {
+  if (topic.folderPath) {
+    return topic.folderPath.split('/').filter(Boolean);
+  }
   if (!topic.path) return [];
   const clean = topic.path.replace(/^\.\//, '');
   const parts = clean.split('/');
-  // Strip root folder ('topics' or 'shastra') and filename
   if (parts.length <= 2) return [];
   return parts.slice(1, -1);
 }
@@ -1099,8 +1181,6 @@ function downloadNoteAsMarkdown() {
 
 /* ---------------- PWA Install & Service Worker ---------------- */
 function setupInstallPrompt() {
-  if (isNativeApp()) return;
-
   window.addEventListener('beforeinstallprompt', (e) => {
     e.preventDefault();
     state.deferredInstallPrompt = e;
@@ -1120,12 +1200,12 @@ function setupInstallPrompt() {
 
   window.addEventListener('appinstalled', () => {
     el.installAppBtn.hidden = true;
-    showToast('ટોપિક કથા એપ ઇન્સ્ટોલ થઈ ગઈ!');
+    showToast('કથા એપ ઇન્સ્ટોલ થઈ ગઈ!');
   });
 }
 
 async function registerServiceWorker() {
-  if (isNativeApp() || !('serviceWorker' in navigator)) return;
+  if (!('serviceWorker' in navigator)) return;
   try {
     await navigator.serviceWorker.register('./sw.js', { scope: './' });
   } catch (err) {
@@ -1240,9 +1320,42 @@ async function init() {
     });
   }
 
-  await loadTopicsFromDB();
-  await seedBundledTopicsIfEmpty();
+  el.loginForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    el.loginError.hidden = true;
+    el.loginSubmitBtn.disabled = true;
+    el.loginSubmitBtn.textContent = 'લૉગિન થઈ રહ્યું છે...';
+    try {
+      await signInWithEmailPassword(
+        el.loginEmailInput.value.trim(),
+        el.loginPasswordInput.value
+      );
+      el.loginForm.reset();
+      hideLoginScreen();
+      await syncTopics(true);
+    } catch (err) {
+      el.loginError.textContent = `લૉગિન નિષ્ફળ: ${err.message}`;
+      el.loginError.hidden = false;
+    } finally {
+      el.loginSubmitBtn.disabled = false;
+      el.loginSubmitBtn.textContent = 'લૉગિન કરો';
+    }
+  });
 
+  el.logoutBtn.addEventListener('click', () => {
+    clearStoredAuth();
+    showLoginScreen();
+    showToast('લૉગઆઉટ થઈ ગયું');
+  });
+
+  await loadTopicsFromDB();
+
+  if (!getStoredAuth()) {
+    showLoginScreen();
+    return;
+  }
+
+  hideLoginScreen();
   const hashId = decodeURIComponent(location.hash.replace(/^#/, ''));
   if (hashId && state.topics.some((t) => t.id === hashId)) {
     openTopic(hashId);

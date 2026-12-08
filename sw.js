@@ -1,5 +1,4 @@
-const CACHE_NAME = 'topic-katha-shell-v9';
-const DATA_CACHE_NAME = 'topic-katha-data-v1';
+const CACHE_NAME = 'katha-shell-v10';
 
 const APP_SHELL_ASSETS = [
   './',
@@ -26,9 +25,7 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
       Promise.all(
-        keys
-          .filter((key) => key !== CACHE_NAME && key !== DATA_CACHE_NAME)
-          .map((key) => caches.delete(key))
+        keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))
       )
     )
   );
@@ -40,30 +37,14 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);
+  // Only cache same-origin app shell assets; let Firebase Auth/Firestore APIs go direct to network
+  if (url.origin !== self.location.origin) return;
 
-  // Network-first for topics/ data so online sync always gets fresh content,
-  // with offline fallback from DATA_CACHE_NAME
-  if (url.pathname.includes('/topics/') || url.pathname.includes('/shastra/')) {
-    event.respondWith(
-      fetch(request)
-        .then((response) => {
-          if (response.ok) {
-            const copy = response.clone();
-            caches.open(DATA_CACHE_NAME).then((cache) => cache.put(request, copy));
-          }
-          return response;
-        })
-        .catch(() => caches.match(request, { ignoreSearch: true }))
-    );
-    return;
-  }
-
-  // Stale-while-revalidate for same-origin app shell & Google Fonts
   event.respondWith(
     caches.match(request).then((cached) => {
       const networkFetch = fetch(request)
         .then((response) => {
-          if (response && (response.ok || response.type === 'opaque')) {
+          if (response && response.ok) {
             const copy = response.clone();
             caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
           }

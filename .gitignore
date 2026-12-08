@@ -1,2 +1,5 @@
 docx_input/
 *.docx
+topics/
+shastra/
+firebase-key.json

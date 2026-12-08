@@ -8,9 +8,9 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-  <meta name="apple-mobile-web-app-title" content="ટોપિક કથા" />
+  <meta name="apple-mobile-web-app-title" content="કથા" />
 
-  <title>ટોપિક કથા — Katha Library</title>
+  <title>કથા</title>
 
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
@@ -27,7 +27,7 @@
         <div class="brand" id="brandHeader">
           <div class="brand-icon" aria-hidden="true">ॐ</div>
           <div class="brand-text">
-            <h1>ટોપિક કથા</h1>
+            <h1>કથા</h1>
             <span class="sync-pill" id="syncPill">
               <span class="status-dot" id="statusDot"></span>
               <span id="statusText">તૈયાર</span>
@@ -52,8 +52,33 @@
         <button class="icon-btn" id="newNoteBtn" title="નવી સ્થાનિક નોંધ બનાવો" aria-label="નવી નોંધ">
           ＋
         </button>
+
+        <button class="icon-btn" id="logoutBtn" hidden title="લૉગઆઉટ કરો" aria-label="લૉગઆઉટ">
+          ⎋
+        </button>
       </div>
     </header>
+
+    <!-- Firebase Login Screen (shown when not signed in) -->
+    <main class="login-view" id="loginView" hidden>
+      <div class="login-card">
+        <div class="login-emblem" aria-hidden="true">ॐ</div>
+        <h2>કથા એપમાં લૉગિન કરો</h2>
+        <p class="login-desc">તમારો કથા ડેટા સુરક્ષિત રાખવા માટે તમારા Firebase Email અને Password વડે લૉગિન કરો.</p>
+        <form id="loginForm" class="login-form">
+          <label class="field">
+            <span>ઈમેઈલ (Email)</span>
+            <input type="email" id="loginEmailInput" required autocomplete="email" placeholder="example@gmail.com" />
+          </label>
+          <label class="field">
+            <span>પાસવર્ડ (Password)</span>
+            <input type="password" id="loginPasswordInput" required autocomplete="current-password" placeholder="••••••••" />
+          </label>
+          <div class="login-error" id="loginError" hidden></div>
+          <button type="submit" class="btn-primary login-submit-btn" id="loginSubmitBtn">લૉગિન કરો</button>
+        </form>
+      </div>
+    </main>
 
     <!-- Main Screen: All Topics (Alphabetical Order) -->
     <main class="home-view" id="homeView">

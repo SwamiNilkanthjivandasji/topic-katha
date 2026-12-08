@@ -1,8 +1,8 @@
 {
   "id": "./",
-  "name": "ટોપિક કથા — Katha Library",
-  "short_name": "ટોપિક કથા",
-  "description": "ટોપિક પ્રમાણે કથા તૈયારી અને વાંચન માટે ઓફલાઇન સેપિયા વેબ એપ",
+  "name": "કથા",
+  "short_name": "કથા",
+  "description": "શાસ્ત્ર કથા અને વિષયવાર કથા વાંચન માટે ઓફલાઇન સેપિયા વેબ એપ",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
