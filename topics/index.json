@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-08T13:05:51Z",
+  "generatedAt": "2026-12-08T13:38:38Z",
   "topics": [
     {
       "id": "vishay/ભગવાનની દયાળુતા",
@@ -28,6 +28,13 @@
       "section": "vishay",
       "path": "./topics/હરિનું ધાર્યું થાય.md",
       "updatedAt": "172c1bff32f0"
+    },
+    {
+      "id": "shastra/વચનામૃત-ગ-પ્ર-૨૯",
+      "title": "વચનામૃત ગ.પ્ર. ૨૯ — ભક્તિની વૃદ્ધિ, પ્રારબ્ધ અને કૃપા",
+      "section": "shastra",
+      "path": "./shastra/વચનામૃત-ગ-પ્ર-૨૯.md",
+      "updatedAt": "2fee258c563d"
     }
   ]
 }
