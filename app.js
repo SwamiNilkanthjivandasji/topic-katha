@@ -13,6 +13,7 @@ const state = {
   topics: [],
   filteredTopics: [],
   activeTopicId: null,
+  editingTopicId: null,
   activeSection: 'vishay',
   currentFolderPath: [],
   searchQuery: '',
@@ -65,6 +66,7 @@ const el = {
   topicsDirectory: document.getElementById('topicsDirectory'),
 
   readerScroll: document.getElementById('readerScroll'),
+  editTopicBtn: document.getElementById('editTopicBtn'),
   articleView: document.getElementById('articleView'),
   articleTitle: document.getElementById('articleTitle'),
   articleBody: document.getElementById('articleBody'),
@@ -81,6 +83,7 @@ const el = {
   tocList: document.getElementById('tocList'),
 
   noteModal: document.getElementById('noteModal'),
+  noteModalTitle: document.getElementById('noteModalTitle'),
   noteForm: document.getElementById('noteForm'),
   closeNoteModalBtn: document.getElementById('closeNoteModalBtn'),
   noteTitleInput: document.getElementById('noteTitleInput'),
@@ -525,6 +528,51 @@ async function fetchFirestoreKathaDoc(docName, idToken) {
   return res.json();
 }
 
+async function patchFirestoreKathaDoc(topic, idToken) {
+  const url =
+    `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}` +
+    `/databases/(default)/documents/kathas/${encodeURIComponent(topic.id)}` +
+    `?updateMask.fieldPaths=title&updateMask.fieldPaths=content&updateMask.fieldPaths=updatedAt`;
+  const res = await fetch(url, {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${idToken}`,
+    },
+    body: JSON.stringify({
+      fields: {
+        title: { stringValue: topic.title },
+        content: { stringValue: topic.content },
+        updatedAt: { stringValue: topic.updatedAt },
+      },
+    }),
+  });
+  if (!res.ok) throw new Error(`PATCH HTTP ${res.status}`);
+  return res.json();
+}
+
+async function pushPendingEdits(idToken) {
+  const all = await dbGetAllTopics();
+  const pending = all.filter((t) => t.pendingSync && !t.isLocalDraft);
+  if (pending.length === 0) return 0;
+
+  let pushed = 0;
+  const updated = [];
+  for (const t of pending) {
+    try {
+      await patchFirestoreKathaDoc(t, idToken);
+      updated.push({ ...t, pendingSync: false });
+      pushed++;
+    } catch (err) {
+      console.warn('Pending edit push failed:', t.id, err);
+    }
+  }
+  if (updated.length > 0) {
+    await dbPutTopics(updated);
+  }
+  return pushed;
+}
+
 async function syncTopics(manual = false) {
   if (state.isSyncing) return;
   if (!getStoredAuth()) return;
@@ -541,6 +589,8 @@ async function syncTopics(manual = false) {
     const idToken = await getValidIdToken();
     if (!idToken) return;
 
+    const pushedCount = await pushPendingEdits(idToken);
+
     const remoteMetaDocs = await listFirestoreKathaMeta(idToken);
     const existingTopics = await dbGetAllTopics();
     const existingMap = new Map(existingTopics.map((t) => [t.id, t]));
@@ -555,6 +605,7 @@ async function syncTopics(manual = false) {
       const updatedAt = readFsStr(fields, 'updatedAt');
       const existing = existingMap.get(docId);
 
+      if (existing?.pendingSync) continue;
       if (!existing || !existing.content || existing.updatedAt !== updatedAt) {
         toFetch.push(doc.name);
       }
@@ -599,12 +650,12 @@ async function syncTopics(manual = false) {
     el.lastSyncTime.textContent = `છેલ્લું સિંક: ${nowStr}`;
 
     await loadTopicsFromDB();
-    if (manual || toSave.length > 0) {
-      showToast(
-        toSave.length > 0
-          ? `${toSave.length} કથા સફળતાપૂર્વક સિંક થઈ!`
-          : 'બધી કથાઓ પહેલેથી અપડેટ છે'
-      );
+    if (manual || toSave.length > 0 || pushedCount > 0) {
+      if (toSave.length > 0 || pushedCount > 0) {
+        showToast(`${toSave.length + pushedCount} કથા સફળતાપૂર્વક સિંક થઈ!`);
+      } else {
+        showToast('બધી કથાઓ પહેલેથી અપડેટ છે');
+      }
     }
   } catch (err) {
     console.warn('Firestore sync failed:', err);
@@ -1133,7 +1184,25 @@ async function toggleBookmark(topicId) {
   if (current) renderArticle(current, false);
 }
 
-/* ---------------- Local Note Creation & Download ---------------- */
+/* ---------------- Local Note & In-App Edit ---------------- */
+function openNoteModalForNew() {
+  state.editingTopicId = null;
+  el.noteModalTitle.textContent = 'નવી કથા નોંધ (ઓફલાઇન ડ્રાફ્ટ)';
+  el.noteForm.reset();
+  el.noteModal.showModal();
+}
+
+function openNoteModalForEdit() {
+  if (!state.activeTopicId) return;
+  const topic = state.topics.find((t) => t.id === state.activeTopicId);
+  if (!topic) return;
+  state.editingTopicId = topic.id;
+  el.noteModalTitle.textContent = 'કથામાં સુધારો કરો';
+  el.noteTitleInput.value = topic.title || '';
+  el.noteContentInput.value = topic.content || '';
+  el.noteModal.showModal();
+}
+
 function buildMarkdownFileContent() {
   const title = el.noteTitleInput.value.trim() || 'નવો ટોપિક';
   const body = el.noteContentInput.value.trim();
@@ -1146,6 +1215,42 @@ async function saveLocalNote(e) {
   const title = el.noteTitleInput.value.trim();
   const content = el.noteContentInput.value.trim();
   if (!title || !content) return;
+
+  if (state.editingTopicId) {
+    const existing = state.topics.find((t) => t.id === state.editingTopicId);
+    if (!existing) return;
+    const updatedTopic = {
+      ...existing,
+      title,
+      content,
+      updatedAt: `edit-${Date.now()}`,
+      pendingSync: !existing.isLocalDraft,
+    };
+
+    await dbPutTopics([updatedTopic]);
+    await loadTopicsFromDB();
+    el.noteModal.close();
+    el.noteForm.reset();
+    state.editingTopicId = null;
+    openTopic(updatedTopic.id);
+
+    if (!updatedTopic.isLocalDraft && navigator.onLine && getStoredAuth()) {
+      try {
+        const idToken = await getValidIdToken();
+        if (idToken) {
+          await patchFirestoreKathaDoc(updatedTopic, idToken);
+          await dbPutTopics([{ ...updatedTopic, pendingSync: false }]);
+          await loadTopicsFromDB();
+          showToast('સુધારો Firebase માં સેવ થઈ ગયો!');
+          return;
+        }
+      } catch (err) {
+        console.warn('Firestore edit sync deferred:', err);
+      }
+    }
+    showToast('સુધારો ઓફલાઇન સેવ થયો — ઓનલાઇન થતા સિંક થશે!');
+    return;
+  }
 
   const id = `draft-${Date.now()}`;
   const draft = {
@@ -1275,7 +1380,8 @@ async function init() {
   el.readerScroll.addEventListener('scroll', handleReaderScroll, { passive: true });
   setupSwipeNavigation();
 
-  el.newNoteBtn.addEventListener('click', () => el.noteModal.showModal());
+  el.newNoteBtn.addEventListener('click', openNoteModalForNew);
+  el.editTopicBtn.addEventListener('click', openNoteModalForEdit);
   el.closeNoteModalBtn.addEventListener('click', () => el.noteModal.close());
   el.noteForm.addEventListener('submit', saveLocalNote);
   el.downloadNoteBtn.addEventListener('click', downloadNoteAsMarkdown);
