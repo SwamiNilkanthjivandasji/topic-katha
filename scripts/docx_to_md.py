@@ -16,6 +16,7 @@ Usage:
 """
 
 import argparse
+import re
 import xml.etree.ElementTree as ET
 import zipfile
 from collections import Counter
@@ -24,7 +25,7 @@ from pathlib import Path
 W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 W = f"{{{W_NS}}}"
 
-DEFAULT_H1_STYLES = {"title"}
+DEFAULT_H1_STYLES = {"title", "center bold red"}
 DEFAULT_H2_STYLES = {"main heading", "mainheading", "heading1", "heading 1"}
 DEFAULT_H3_STYLES = {"second heading", "secondheading", "heading2", "heading 2", "heading3", "heading 3", "subtitle"}
 DEFAULT_QUOTE_STYLES = {"shlok", "shloka", "sakhi", "kadi", "quote", "intensequote", "intense quote", "blocktext", "verse"}
@@ -77,8 +78,9 @@ def extract_paragraph_text(p: ET.Element) -> str:
         else:
             parts.append(txt)
 
-    # Merge adjacent **bold****bold** into **boldbold**
+    # Merge adjacent **bold** **bold** spans separated only by whitespace
     joined = "".join(parts).replace("****", "")
+    joined = re.sub(r"\*\*(\s+)\*\*", r"\1", joined)
     return joined.strip()
 
 
@@ -199,13 +201,16 @@ def main():
     quotes = DEFAULT_QUOTE_STYLES | {s.strip().lower() for s in args.quote_styles.split(",") if s.strip()}
 
     args.out.mkdir(parents=True, exist_ok=True)
+    is_dir_input = args.input.is_dir()
     for f in files:
-        if f.name.startswith("~$"):
+        if f.name.startswith("~$") or f.stem.endswith(" - Copy"):
             continue
         md_content = convert_docx_to_md(f, h1, h2, h3, quotes)
-        out_path = args.out / f"{f.stem}.md"
+        rel = f.relative_to(args.input) if is_dir_input else Path(f.name)
+        out_path = args.out / rel.with_suffix(".md")
+        out_path.parent.mkdir(parents=True, exist_ok=True)
         out_path.write_text(md_content, encoding="utf-8")
-        print(f"Converted: {f.name} -> {out_path}")
+        print(f"Converted: {rel} -> {out_path}")
 
 
 if __name__ == "__main__":
