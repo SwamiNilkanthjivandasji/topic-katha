@@ -27,6 +27,8 @@ const state = {
   isSyncing: false,
   currentHeadings: [],
   activeHeadingId: '',
+  readerChapterList: [],
+  loadedChapters: [],
 };
 
 // DOM Elements
@@ -67,14 +69,22 @@ const el = {
 
   readerScroll: document.getElementById('readerScroll'),
   editTopicBtn: document.getElementById('editTopicBtn'),
-  articleView: document.getElementById('articleView'),
-  articleTitle: document.getElementById('articleTitle'),
-  articleBody: document.getElementById('articleBody'),
   articleBookmarkBtn: document.getElementById('articleBookmarkBtn'),
+  readerSettingsWrap: document.getElementById('readerSettingsWrap'),
+  readerSettingsBtn: document.getElementById('readerSettingsBtn'),
+  readerSettingsMenu: document.getElementById('readerSettingsMenu'),
+  kathaModeState: document.getElementById('kathaModeState'),
+  readerThemeState: document.getElementById('readerThemeState'),
 
-  readerBottomBar: document.getElementById('readerBottomBar'),
+  articleView: document.getElementById('articleView'),
+  prevChapterWrap: document.getElementById('prevChapterWrap'),
+  loadPrevChapterBtn: document.getElementById('loadPrevChapterBtn'),
+  chaptersContainer: document.getElementById('chaptersContainer'),
+  nextChapterSentinel: document.getElementById('nextChapterSentinel'),
+  loadNextChapterBtn: document.getElementById('loadNextChapterBtn'),
+  articleEndOrnament: document.getElementById('articleEndOrnament'),
+
   openTocSheetBtn: document.getElementById('openTocSheetBtn'),
-  tocBtnLabel: document.getElementById('tocBtnLabel'),
 
   tocSheetBackdrop: document.getElementById('tocSheetBackdrop'),
   tocSheet: document.getElementById('tocSheet'),
@@ -287,7 +297,7 @@ function formatInlineMarkdown(text, highlightNames = true) {
   return out;
 }
 
-function renderMarkdown(mdText) {
+function renderMarkdown(mdText, idPrefix = 'sec') {
   const lines = mdText.replace(/\r\n/g, '\n').split('\n');
   const html = [];
   const headings = [];
@@ -352,7 +362,7 @@ function renderMarkdown(mdText) {
       closeQuote();
       const level = headingMatch[1].length;
       const text = headingMatch[2].trim();
-      const id = `sec-${headings.length + 1}`;
+      const id = `${idPrefix}-${headings.length + 1}`;
       headings.push({ level, text, id });
       html.push(`<h${level} id="${id}">${formatInlineMarkdown(text, false)}</h${level}>`);
       continue;
@@ -584,6 +594,7 @@ async function syncTopics(manual = false) {
 
   state.isSyncing = true;
   updateConnectionUI();
+  swRegistration?.update().catch(() => {});
 
   try {
     const idToken = await getValidIdToken();
@@ -672,7 +683,6 @@ function showLoginScreen() {
   el.loginView.hidden = false;
   el.homeView.hidden = true;
   el.readerScroll.hidden = true;
-  el.readerBottomBar.hidden = true;
   el.logoutBtn.hidden = true;
   el.syncNowBtn.hidden = true;
 }
@@ -687,7 +697,7 @@ function hideLoginScreen() {
 /* ---------------- Rendering Main Screen & Reader ---------------- */
 async function loadTopicsFromDB() {
   const all = await dbGetAllTopics();
-  all.sort((a, b) => a.title.localeCompare(b.title, 'gu'));
+  all.sort((a, b) => a.title.localeCompare(b.title, 'gu', { numeric: true }));
   state.topics = all;
   applyFilters();
 
@@ -815,7 +825,7 @@ function renderTopicsDirectory() {
     }
   }
 
-  const sortedFolders = [...subFolderCounts.keys()].sort((a, b) => a.localeCompare(b, 'gu'));
+  const sortedFolders = [...subFolderCounts.keys()].sort((a, b) => a.localeCompare(b, 'gu', { numeric: true }));
   el.topicCountLabel.textContent =
     sortedFolders.length > 0
       ? `${sortedFolders.length} ફોલ્ડર • ${currentFiles.length} કથા`
@@ -878,20 +888,27 @@ function createTopicCard(topic) {
   return card;
 }
 
+function closeReaderSettingsMenu() {
+  if (!el.readerSettingsMenu || el.readerSettingsMenu.hidden) return;
+  el.readerSettingsMenu.hidden = true;
+  el.readerSettingsBtn.setAttribute('aria-expanded', 'false');
+}
+
 function showHomeScreen(fromPopState = false) {
   if (!fromPopState && history.state?.view === 'reader') {
     history.back();
     return;
   }
   closeTocSheet();
+  closeReaderSettingsMenu();
   state.activeTopicId = null;
+  state.loadedChapters = [];
   if (!fromPopState && location.hash) {
     history.replaceState(null, '', location.pathname + location.search);
   }
   el.homeTopbar.hidden = false;
   el.homeView.hidden = false;
   el.readerScroll.hidden = true;
-  el.readerBottomBar.hidden = true;
 
   if (state.kathaMode) {
     toggleKathaMode();
@@ -914,51 +931,180 @@ function openTopic(topicId, fromPopState = false) {
   el.homeTopbar.hidden = true;
   el.homeView.hidden = true;
   el.readerScroll.hidden = false;
-  el.readerBottomBar.hidden = false;
 
   renderArticle(topic, true);
 }
 
-function renderArticle(topic, scrollToTop = true) {
-  el.articleTitle.textContent = topic.title;
+function getReaderChapterList(currentTopic) {
+  let list = [];
+  if (state.currentFolderPath.length > 0) {
+    list = state.topics.filter((t) => {
+      if ((t.section || 'vishay') !== state.activeSection) return false;
+      const parts = getTopicFolderParts(t);
+      return (
+        parts.length === state.currentFolderPath.length &&
+        state.currentFolderPath.every((seg, i) => parts[i] === seg)
+      );
+    });
+    list.sort((a, b) => a.title.localeCompare(b.title, 'gu', { numeric: true }));
+  } else {
+    list = [...state.filteredTopics];
+  }
+  if (!list.some((t) => t.id === currentTopic.id)) {
+    list = [currentTopic];
+  }
+  return list;
+}
 
-  const isBookmarked = state.bookmarks.has(topic.id);
+function updateReaderBookmarkButton(topicId) {
+  const isBookmarked = state.bookmarks.has(topicId);
   el.articleBookmarkBtn.setAttribute('aria-pressed', String(isBookmarked));
   el.articleBookmarkBtn.textContent = isBookmarked ? '★' : '☆';
+}
 
+function buildChapterBlock(topic, listIndex) {
+  const sectionEl = document.createElement('section');
+  sectionEl.className = 'chapter-block';
+  sectionEl.dataset.topicId = topic.id;
+
+  const headerEl = document.createElement('header');
+  headerEl.className = 'article-header';
+  const titleId = `ch-${listIndex}-title`;
+  headerEl.innerHTML = `
+    <div class="article-ornament" aria-hidden="true">🪷</div>
+    <h1 class="article-title" id="${titleId}">${escapeHtml(topic.title)}</h1>
+  `;
+
+  const bodyEl = document.createElement('div');
+  bodyEl.className = 'article-body';
+
+  let headings = [];
   if (topic.format === '.txt') {
-    el.articleBody.innerHTML = `<div class="txt-plain">${escapeHtml(topic.content)}</div>`;
-    state.currentHeadings = [];
+    bodyEl.innerHTML = `<div class="txt-plain">${escapeHtml(topic.content)}</div>`;
   } else {
-    const { html, headings } = renderMarkdown(topic.content);
-    el.articleBody.innerHTML = html;
-    state.currentHeadings = headings;
+    const rendered = renderMarkdown(topic.content, `ch-${listIndex}-sec`);
+    bodyEl.innerHTML = rendered.html;
+    headings = rendered.headings;
   }
 
+  sectionEl.appendChild(headerEl);
+  sectionEl.appendChild(bodyEl);
+
+  return {
+    index: listIndex,
+    topic,
+    titleId,
+    sectionEl,
+    headings: headings.map((h) => ({ ...h, topicId: topic.id, topicTitle: topic.title })),
+  };
+}
+
+function rebuildReaderHeadingsAndToc() {
+  state.currentHeadings = state.loadedChapters.flatMap((ch) => ch.headings);
   renderTocSheetList();
+}
+
+function refreshChapterNavControls() {
+  const firstIdx = state.loadedChapters[0]?.index ?? 0;
+  const lastIdx = state.loadedChapters[state.loadedChapters.length - 1]?.index ?? 0;
+
+  if (firstIdx > 0) {
+    const prevTopic = state.readerChapterList[firstIdx - 1];
+    el.prevChapterWrap.hidden = false;
+    el.loadPrevChapterBtn.textContent = `↑ અગાઉનું પ્રકરણ: ${prevTopic.title}`;
+  } else {
+    el.prevChapterWrap.hidden = true;
+  }
+
+  if (lastIdx < state.readerChapterList.length - 1) {
+    const nextTopic = state.readerChapterList[lastIdx + 1];
+    el.nextChapterSentinel.hidden = false;
+    el.loadNextChapterBtn.textContent = `↓ આગળનું પ્રકરણ: ${nextTopic.title}`;
+    el.articleEndOrnament.hidden = true;
+  } else {
+    el.nextChapterSentinel.hidden = true;
+    el.articleEndOrnament.hidden = false;
+  }
+}
+
+let isAppendingChapter = false;
+
+function loadAdjacentChapter(direction) {
+  if (state.loadedChapters.length === 0 || isAppendingChapter) return;
+  isAppendingChapter = true;
+  try {
+    if (direction === -1) {
+      const firstIdx = state.loadedChapters[0].index;
+      if (firstIdx <= 0) return;
+      const prevIdx = firstIdx - 1;
+      const prevTopic = state.readerChapterList[prevIdx];
+      const prevScrollHeight = el.readerScroll.scrollHeight;
+      const prevScrollTop = el.readerScroll.scrollTop;
+
+      const block = buildChapterBlock(prevTopic, prevIdx);
+      el.chaptersContainer.prepend(block.sectionEl);
+      state.loadedChapters.unshift(block);
+
+      // Keep viewport anchored to the same reading position after prepending above
+      const prevBehavior = el.readerScroll.style.scrollBehavior;
+      el.readerScroll.style.scrollBehavior = 'auto';
+      el.readerScroll.scrollTop = prevScrollTop + (el.readerScroll.scrollHeight - prevScrollHeight);
+      el.readerScroll.style.scrollBehavior = prevBehavior;
+    } else if (direction === 1) {
+      const lastIdx = state.loadedChapters[state.loadedChapters.length - 1].index;
+      if (lastIdx >= state.readerChapterList.length - 1) return;
+      const nextIdx = lastIdx + 1;
+      const nextTopic = state.readerChapterList[nextIdx];
+      const block = buildChapterBlock(nextTopic, nextIdx);
+      el.chaptersContainer.appendChild(block.sectionEl);
+      state.loadedChapters.push(block);
+    }
+
+    refreshChapterNavControls();
+    rebuildReaderHeadingsAndToc();
+  } finally {
+    isAppendingChapter = false;
+  }
+}
+
+function renderArticle(topic, scrollToTop = true) {
+  state.readerChapterList = getReaderChapterList(topic);
+  const startIdx = Math.max(
+    0,
+    state.readerChapterList.findIndex((t) => t.id === topic.id)
+  );
+
+  el.chaptersContainer.innerHTML = '';
+  state.loadedChapters = [];
+
+  const firstBlock = buildChapterBlock(topic, startIdx);
+  el.chaptersContainer.appendChild(firstBlock.sectionEl);
+  state.loadedChapters.push(firstBlock);
+
+  updateReaderBookmarkButton(topic.id);
+  refreshChapterNavControls();
+  rebuildReaderHeadingsAndToc();
 
   if (scrollToTop) {
     el.readerScroll.scrollTo({ top: 0, behavior: 'auto' });
-    el.readerBottomBar.classList.remove('toc-hidden');
-    lastReaderScrollTop = 0;
   }
 }
 
 /* ---------------- Swipe Left / Right for Next / Previous ---------------- */
 function navigateAdjacentTopic(direction) {
-  if (!state.activeTopicId || state.filteredTopics.length < 2) return;
-  const idx = state.filteredTopics.findIndex((t) => t.id === state.activeTopicId);
+  if (!state.activeTopicId || state.readerChapterList.length < 2) return;
+  const idx = state.readerChapterList.findIndex((t) => t.id === state.activeTopicId);
   if (idx === -1) return;
   const targetIdx = idx + direction;
   if (targetIdx < 0) {
     showToast('આ પહેલો ટોપિક છે');
     return;
   }
-  if (targetIdx >= state.filteredTopics.length) {
+  if (targetIdx >= state.readerChapterList.length) {
     showToast('આ છેલ્લો ટોપિક છે');
     return;
   }
-  const nextTopic = state.filteredTopics[targetIdx];
+  const nextTopic = state.readerChapterList[targetIdx];
   openTopic(nextTopic.id);
   showToast(nextTopic.title);
 }
@@ -1002,49 +1148,74 @@ function setupSwipeNavigation() {
   );
 }
 
-/* ---------------- Bottom Sheet: વિષયસૂચિ ---------------- */
+/* ---------------- Sidebar Drawer: વિષયસૂચિ ---------------- */
 function renderTocSheetList() {
   const headings = state.currentHeadings;
-  if (headings.length === 0) {
-    el.readerBottomBar.hidden = true;
+  const multiChapter = state.loadedChapters.length > 1;
+  el.tocList.innerHTML = '';
+
+  if (headings.length === 0 && !multiChapter) {
+    el.tocSheetCount.textContent = '૦ મુદ્દા';
+    const empty = document.createElement('li');
+    empty.className = 'toc-chapter-label';
+    empty.textContent = 'આ કથામાં કોઈ પેટા-મુદ્દા નથી';
+    el.tocList.appendChild(empty);
     return;
   }
 
-  el.readerBottomBar.hidden = false;
-  el.tocBtnLabel.textContent = `વિષયસૂચિ (${headings.length})`;
-  el.tocSheetCount.textContent = `${headings.length} મુદ્દા`;
-  el.tocList.innerHTML = '';
+  el.tocSheetCount.textContent = multiChapter
+    ? `${state.loadedChapters.length} પ્રકરણ • ${headings.length} મુદ્દા`
+    : `${headings.length} મુદ્દા`;
 
-  for (const h of headings) {
-    const li = document.createElement('li');
-    const btn = document.createElement('button');
-    btn.className = `toc-item-btn level-${h.level}${state.activeHeadingId === h.id ? ' active' : ''}`;
-    btn.dataset.headingId = h.id;
-    const icon = h.level <= 2 ? '🪔' : '•';
-    btn.innerHTML = `<span class="toc-item-bullet">${icon}</span><span>${escapeHtml(h.text)}</span>`;
-    btn.addEventListener('click', () => {
-      closeTocSheet();
-      const target = document.getElementById(h.id);
-      if (target) {
-        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }
-    });
-    li.appendChild(btn);
-    el.tocList.appendChild(li);
+  for (const ch of state.loadedChapters) {
+    if (multiChapter) {
+      const chItem = document.createElement('li');
+      const chBtn = document.createElement('button');
+      chBtn.className = 'toc-item-btn level-1';
+      chBtn.dataset.headingId = ch.titleId;
+      chBtn.innerHTML = `<span class="toc-item-bullet">🪷</span><span>${escapeHtml(ch.topic.title)}</span>`;
+      chBtn.addEventListener('click', () => {
+        closeTocSheet();
+        const target = document.getElementById(ch.titleId);
+        if (target) {
+          target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      });
+      chItem.appendChild(chBtn);
+      el.tocList.appendChild(chItem);
+    }
+
+    for (const h of ch.headings) {
+      const li = document.createElement('li');
+      const btn = document.createElement('button');
+      btn.className = `toc-item-btn level-${h.level}${state.activeHeadingId === h.id ? ' active' : ''}`;
+      btn.dataset.headingId = h.id;
+      const icon = h.level <= 2 ? '🪔' : '•';
+      btn.innerHTML = `<span class="toc-item-bullet">${icon}</span><span>${escapeHtml(h.text)}</span>`;
+      btn.addEventListener('click', () => {
+        closeTocSheet();
+        const target = document.getElementById(h.id);
+        if (target) {
+          target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      });
+      li.appendChild(btn);
+      el.tocList.appendChild(li);
+    }
   }
 }
 
 let tocCloseTimer = null;
 
 function openTocSheet() {
-  if (state.currentHeadings.length === 0) return;
+  closeReaderSettingsMenu();
   clearTimeout(tocCloseTimer);
   updateActiveHeadingHighlight();
   el.tocSheet.style.transform = '';
   el.tocSheet.classList.remove('dragging');
   el.tocSheetBackdrop.hidden = false;
   el.tocSheet.hidden = false;
-  // Force reflow so CSS transition animates smoothly from translateY(100%) -> 0
+  // Force reflow so CSS transition animates smoothly from translateX(-100%) -> 0
   void el.tocSheet.offsetHeight;
   el.tocSheetBackdrop.classList.add('open');
   el.tocSheet.classList.add('open');
@@ -1067,8 +1238,8 @@ function closeTocSheet() {
 }
 
 function setupTocSheetSwipeClose() {
-  let startY = 0;
-  let currentDy = 0;
+  let startX = 0;
+  let currentDx = 0;
   let dragging = false;
 
   el.tocSheet.addEventListener(
@@ -1078,11 +1249,9 @@ function setupTocSheetSwipeClose() {
         dragging = false;
         return;
       }
-      startY = e.touches[0].clientY;
-      currentDy = 0;
-      const listAtTop = el.tocList.scrollTop <= 0;
-      const touchedList = el.tocList.contains(e.target);
-      dragging = !touchedList || listAtTop;
+      startX = e.touches[0].clientX;
+      currentDx = 0;
+      dragging = true;
     },
     { passive: true }
   );
@@ -1091,13 +1260,13 @@ function setupTocSheetSwipeClose() {
     'touchmove',
     (e) => {
       if (!dragging || e.touches.length !== 1) return;
-      const dy = e.touches[0].clientY - startY;
-      if (dy > 0) {
-        currentDy = dy;
+      const dx = e.touches[0].clientX - startX;
+      if (dx < 0) {
+        currentDx = dx;
         el.tocSheet.classList.add('dragging');
-        el.tocSheet.style.transform = `translateY(${dy}px)`;
+        el.tocSheet.style.transform = `translateX(${dx}px)`;
       } else {
-        currentDy = 0;
+        currentDx = 0;
         el.tocSheet.classList.remove('dragging');
         el.tocSheet.style.transform = '';
       }
@@ -1111,19 +1280,19 @@ function setupTocSheetSwipeClose() {
       if (!dragging) return;
       dragging = false;
       el.tocSheet.classList.remove('dragging');
-      if (currentDy > 60) {
+      if (currentDx < -60) {
         closeTocSheet();
       } else {
         el.tocSheet.style.transform = '';
       }
-      currentDy = 0;
+      currentDx = 0;
     },
     { passive: true }
   );
 }
 
 function updateActiveHeadingHighlight() {
-  const scrollTop = el.readerScroll.scrollTop + 120;
+  const scrollTop = el.readerScroll.scrollTop + 140;
   let activeId = state.currentHeadings[0]?.id || '';
   for (const h of state.currentHeadings) {
     const node = document.getElementById(h.id);
@@ -1137,20 +1306,31 @@ function updateActiveHeadingHighlight() {
   }
 }
 
-let lastReaderScrollTop = 0;
+function syncActiveChapterOnScroll() {
+  if (state.loadedChapters.length <= 1) return;
+  const scrollTop = el.readerScroll.scrollTop + 150;
+  let currentTopicId = state.loadedChapters[0]?.topic.id;
+  for (const ch of state.loadedChapters) {
+    if (ch.sectionEl.offsetTop <= scrollTop) {
+      currentTopicId = ch.topic.id;
+    }
+  }
+  if (currentTopicId && currentTopicId !== state.activeTopicId) {
+    state.activeTopicId = currentTopicId;
+    updateReaderBookmarkButton(currentTopicId);
+    history.replaceState({ view: 'reader', topicId: currentTopicId }, '', `#${encodeURIComponent(currentTopicId)}`);
+  }
+}
 
 function handleReaderScroll() {
-  const st = el.readerScroll.scrollTop;
-  if (st <= 24) {
-    el.readerBottomBar.classList.remove('toc-hidden');
-  } else if (st > lastReaderScrollTop + 8) {
-    // Scrolling content up (reading down) -> hide floating pill
-    el.readerBottomBar.classList.add('toc-hidden');
-  } else if (st < lastReaderScrollTop - 8) {
-    // Scrolling content down (scrolling up) -> show floating pill
-    el.readerBottomBar.classList.remove('toc-hidden');
+  closeReaderSettingsMenu();
+  syncActiveChapterOnScroll();
+  if (
+    !el.nextChapterSentinel.hidden &&
+    el.readerScroll.scrollTop + el.readerScroll.clientHeight >= el.readerScroll.scrollHeight - 420
+  ) {
+    loadAdjacentChapter(1);
   }
-  lastReaderScrollTop = st;
 }
 
 /* ---------------- User Controls ---------------- */
@@ -1183,6 +1363,9 @@ function applyTheme(theme) {
   if (metaTheme) {
     metaTheme.setAttribute('content', theme === 'night-sepia' ? '#1F1914' : '#F2E7CF');
   }
+  if (el.readerThemeState) {
+    el.readerThemeState.textContent = theme === 'night-sepia' ? 'રાત્રિ' : 'સેપિયા';
+  }
   localStorage.setItem('katha_theme', theme);
   syncNativeStatusBar(theme);
 }
@@ -1191,6 +1374,9 @@ async function toggleKathaMode() {
   state.kathaMode = !state.kathaMode;
   document.body.classList.toggle('katha-mode', state.kathaMode);
   el.kathaModeBtn.setAttribute('aria-pressed', String(state.kathaMode));
+  if (el.kathaModeState) {
+    el.kathaModeState.textContent = state.kathaMode ? 'ચાલુ' : 'બંધ';
+  }
 
   if (state.kathaMode && 'wakeLock' in navigator) {
     try {
@@ -1346,10 +1532,24 @@ function setupInstallPrompt() {
   });
 }
 
+let swRegistration = null;
+
 async function registerServiceWorker() {
   if (!('serviceWorker' in navigator)) return;
   try {
-    await navigator.serviceWorker.register('./sw.js', { scope: './' });
+    const hadController = Boolean(navigator.serviceWorker.controller);
+    let refreshing = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController || refreshing) return;
+      refreshing = true;
+      window.location.reload();
+    });
+
+    swRegistration = await navigator.serviceWorker.register('./sw.js', {
+      scope: './',
+      updateViaCache: 'none',
+    });
+    swRegistration.update().catch(() => {});
   } catch (err) {
     console.warn('ServiceWorker registration failed:', err);
   }
@@ -1414,6 +1614,19 @@ async function init() {
   el.readerThemeBtn.addEventListener('click', toggleTheme);
 
   el.articleBookmarkBtn.addEventListener('click', () => toggleBookmark(state.activeTopicId));
+  el.readerSettingsBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const isHidden = el.readerSettingsMenu.hidden;
+    el.readerSettingsMenu.hidden = !isHidden;
+    el.readerSettingsBtn.setAttribute('aria-expanded', String(isHidden));
+  });
+  document.addEventListener('click', (e) => {
+    if (el.readerSettingsWrap && !el.readerSettingsWrap.contains(e.target)) {
+      closeReaderSettingsMenu();
+    }
+  });
+  el.loadPrevChapterBtn.addEventListener('click', () => loadAdjacentChapter(-1));
+  el.loadNextChapterBtn.addEventListener('click', () => loadAdjacentChapter(1));
   el.openTocSheetBtn.addEventListener('click', openTocSheet);
   el.closeTocSheetBtn.addEventListener('click', closeTocSheet);
   el.tocSheetBackdrop.addEventListener('click', closeTocSheet);
@@ -1439,6 +1652,10 @@ async function init() {
 
   // Browser / PWA Back button support
   window.addEventListener('popstate', (e) => {
+    if (!el.readerSettingsMenu.hidden) {
+      closeReaderSettingsMenu();
+      return;
+    }
     if (!el.tocSheet.hidden) {
       closeTocSheet();
       return;
@@ -1467,7 +1684,9 @@ async function init() {
   const CapApp = window.Capacitor?.Plugins?.App;
   if (CapApp?.addListener) {
     CapApp.addListener('backButton', () => {
-      if (!el.tocSheet.hidden) {
+      if (!el.readerSettingsMenu.hidden) {
+        closeReaderSettingsMenu();
+      } else if (!el.tocSheet.hidden) {
         closeTocSheet();
       } else if (el.noteModal.open) {
         el.noteModal.close();

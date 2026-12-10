@@ -715,15 +715,34 @@ textarea {
   scroll-behavior: smooth;
 }
 
-/* Non-fixed topbar inside scroll flow — scrolls away while reading */
+/* Sticky reader topbar — keeps Index & Settings accessible without floating over bottom text */
 .reader-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 25;
   max-width: 740px;
   margin: 0 auto;
-  padding: max(12px, env(safe-area-inset-top)) 4px 12px;
+  padding: max(10px, env(safe-area-inset-top)) 4px 10px;
+  background: var(--bg-page);
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+}
+
+.reader-topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.toc-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  width: 38px;
+  height: 38px;
 }
 
 .btn-back {
@@ -750,6 +769,78 @@ textarea {
   display: flex;
   align-items: center;
   gap: 6px;
+}
+
+.reader-settings-wrap {
+  position: relative;
+}
+
+.reader-settings-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: 248px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+  padding: 10px;
+  z-index: 35;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.reader-settings-menu[hidden] {
+  display: none;
+}
+
+.settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 6px;
+}
+
+.settings-label {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.settings-menu-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  color: var(--ink-primary);
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.settings-menu-item:hover {
+  background: var(--bg-hover);
+}
+
+.settings-menu-item[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.settings-state {
+  font-size: 0.78rem;
+  color: var(--ink-secondary);
+  font-weight: 700;
 }
 
 /* Article Book Page */
@@ -898,8 +989,8 @@ textarea {
   border-radius: var(--radius-md);
   color: var(--ink-quote);
   font-weight: 700;
-  font-size: 0.98em;
-  line-height: 1.56;
+  font-size: 1.12em;
+  line-height: 1.62;
   text-align: center;
   box-shadow: var(--shadow-sm);
 }
@@ -947,64 +1038,44 @@ textarea {
 }
 
 /* =========================================================
-   Reader Floating Bottom Pill (વિષયસૂચિ Only, Auto-Hide)
+   Continuous Chapter Flow & Sidebar Drawer (વિષયસૂચિ)
    ========================================================= */
-.reader-bottom-bar {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
+.prev-chapter-wrap,
+.next-chapter-sentinel {
   display: flex;
   justify-content: center;
-  padding: 8px 16px max(16px, env(safe-area-inset-bottom));
-  background: transparent;
-  pointer-events: none;
-  z-index: 30;
-  transition: transform 0.24s ease, opacity 0.24s ease;
+  margin: 6px 0 18px;
 }
 
-.reader-bottom-bar.toc-hidden {
-  transform: translateY(110%);
-  opacity: 0;
+.next-chapter-sentinel {
+  margin: 26px 0 6px;
 }
 
-.bottom-toc-btn {
-  pointer-events: auto;
-  border: 1px solid var(--border-strong);
-  background: var(--bg-surface);
-  color: var(--ink-primary);
-  padding: 9px 20px;
-  border-radius: 999px;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 0.94rem;
-  font-weight: 700;
-  opacity: 1;
-  box-shadow: var(--shadow-md);
-  transition: transform 0.15s ease, background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
-}
-
-.bottom-toc-btn:hover,
-.bottom-toc-btn:focus-visible {
-  border-color: var(--accent);
+.chapter-nav-btn {
+  border: 1px dashed var(--border-strong);
   background: var(--bg-elevated);
   color: var(--accent);
-  outline: none;
+  border-radius: 999px;
+  padding: 8px 18px;
+  font-size: 0.92rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
 }
 
-.bottom-toc-btn:active {
-  transform: scale(0.97);
+.chapter-nav-btn:hover {
+  background: var(--bg-hover);
+  border-color: var(--accent);
 }
 
-.toc-btn-icon {
-  color: var(--accent);
-  font-size: 1.05rem;
+.chapter-block + .chapter-block {
+  margin-top: 38px;
+  padding-top: 34px;
+  border-top: 2px dashed var(--border-strong);
 }
 
 /* =========================================================
-   Bottom Sheet for વિષયસૂચિ (Table of Contents)
+   Sidebar Drawer for વિષયસૂચિ (Table of Contents)
    ========================================================= */
 .toc-sheet-backdrop {
   position: fixed;
@@ -1023,39 +1094,39 @@ textarea {
 .toc-sheet {
   position: fixed;
   left: 0;
-  right: 0;
+  top: 0;
   bottom: 0;
-  max-width: 740px;
-  margin: 0 auto;
-  max-height: 74dvh;
+  width: min(330px, 84vw);
+  max-height: 100dvh;
   background: var(--bg-surface);
-  border-top: 1px solid var(--border-strong);
-  border-radius: 20px 20px 0 0;
+  border-right: 1px solid var(--border-strong);
+  border-radius: 0 18px 18px 0;
   box-shadow: var(--shadow-md);
   z-index: 45;
   display: flex;
   flex-direction: column;
+  padding-top: max(10px, env(safe-area-inset-top));
   padding-bottom: max(14px, env(safe-area-inset-bottom));
-  transform: translateY(100%);
+  transform: translateX(-100%);
   transition: transform 0.28s cubic-bezier(0.32, 0.72, 0, 1);
   will-change: transform;
 }
 
 .toc-sheet.open {
-  transform: translateY(0);
+  transform: translateX(0);
 }
 
 .toc-sheet.dragging {
   transition: none;
 }
 
-.toc-sheet-handle {
-  width: 42px;
-  height: 4px;
-  border-radius: 999px;
-  background: var(--border-strong);
-  margin: 10px auto 4px;
-  flex-shrink: 0;
+.toc-chapter-label {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--accent);
+  padding: 10px 10px 4px;
+  margin-top: 4px;
+  border-bottom: 1px solid var(--border);
 }
 
 .toc-sheet-header {

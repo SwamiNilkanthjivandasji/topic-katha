@@ -1,4 +1,4 @@
-const CACHE_NAME = 'katha-shell-v14';
+const CACHE_NAME = 'katha-shell-v15';
 
 const APP_SHELL_ASSETS = [
   './',
@@ -40,6 +40,28 @@ self.addEventListener('fetch', (event) => {
   // Only cache same-origin app shell assets; let Firebase Auth/Firestore APIs go direct to network
   if (url.origin !== self.location.origin) return;
 
+  const isCodeAsset =
+    request.mode === 'navigate' ||
+    url.pathname === '/' ||
+    /\.(html|js|css|webmanifest)$/i.test(url.pathname);
+
+  if (isCodeAsset) {
+    // Network-First for app code so updates apply immediately without waiting for manual cache clear
+    event.respondWith(
+      fetch(request, { cache: 'no-cache' })
+        .then((response) => {
+          if (response && response.ok) {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+          }
+          return response;
+        })
+        .catch(() => caches.match(request))
+    );
+    return;
+  }
+
+  // Cache-First for static assets (fonts, icons)
   event.respondWith(
     caches.match(request).then((cached) => {
       const networkFetch = fetch(request)

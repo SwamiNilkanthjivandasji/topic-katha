@@ -127,12 +127,25 @@
       </section>
     </main>
 
-    <!-- Reader Screen: Non-Fixed Topbar + Book Reader -->
+    <!-- Reader Screen: Sticky Topbar + Continuous Chapter Reader -->
     <main class="reader-scroll" id="readerScroll" hidden>
       <div class="reader-topbar" id="readerTopbar">
-        <button class="btn-back" id="backToListBtn" aria-label="બધા ટોપિક પર પાછા જાઓ">
-          ← બધા ટોપિક
-        </button>
+        <div class="reader-topbar-left">
+          <button class="icon-btn toc-icon-btn" id="openTocSheetBtn" title="વિષયસૂચિ" aria-label="વિષયસૂચિ" aria-expanded="false">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="8" y1="6" x2="21" y2="6"></line>
+              <line x1="8" y1="12" x2="21" y2="12"></line>
+              <line x1="8" y1="18" x2="21" y2="18"></line>
+              <circle cx="3.5" cy="6" r="1.2" fill="currentColor" stroke="none"></circle>
+              <circle cx="3.5" cy="12" r="1.2" fill="currentColor" stroke="none"></circle>
+              <circle cx="3.5" cy="18" r="1.2" fill="currentColor" stroke="none"></circle>
+            </svg>
+          </button>
+
+          <button class="btn-back" id="backToListBtn" aria-label="બધા ટોપિક પર પાછા જાઓ">
+            ← પાછા
+          </button>
+        </div>
 
         <div class="reader-topbar-actions">
           <button class="icon-btn" id="editTopicBtn" title="કથામાં સુધારો કરો" aria-label="સુધારો કરો">
@@ -143,47 +156,52 @@
             ☆
           </button>
 
-          <div class="font-controls" id="fontControls" role="group" aria-label="ફોન્ટ સાઇઝ">
-            <button class="icon-btn" id="fontDecreaseBtn" title="અક્ષર નાના કરો" aria-label="અક્ષર નાના કરો">A-</button>
-            <button class="icon-btn" id="fontIncreaseBtn" title="અક્ષર મોટા કરો" aria-label="અક્ષર મોટા કરો">A+</button>
+          <div class="reader-settings-wrap" id="readerSettingsWrap">
+            <button class="icon-btn" id="readerSettingsBtn" title="વાંચન સેટિંગ્સ" aria-label="વાંચન સેટિંગ્સ" aria-expanded="false">
+              ⚙
+            </button>
+
+            <div class="reader-settings-menu" id="readerSettingsMenu" hidden role="menu" aria-label="વાંચન સેટિંગ્સ">
+              <div class="settings-row">
+                <span class="settings-label">અક્ષર સાઇઝ</span>
+                <div class="font-controls" id="fontControls" role="group" aria-label="ફોન્ટ સાઇઝ">
+                  <button class="icon-btn" id="fontDecreaseBtn" title="અક્ષર નાના કરો" aria-label="અક્ષર નાના કરો">A-</button>
+                  <button class="icon-btn" id="fontIncreaseBtn" title="અક્ષર મોટા કરો" aria-label="અક્ષર મોટા કરો">A+</button>
+                </div>
+              </div>
+              <button class="settings-menu-item" id="kathaModeBtn" role="menuitemcheckbox" aria-pressed="false">
+                <span>📖 કથા મોડ (સ્ક્રીન ચાલુ)</span>
+                <span class="settings-state" id="kathaModeState">બંધ</span>
+              </button>
+              <button class="settings-menu-item" id="readerThemeBtn" role="menuitem">
+                <span>◐ દિવસ / રાત્રિ મોડ</span>
+                <span class="settings-state" id="readerThemeState">સેપિયા</span>
+              </button>
+            </div>
           </div>
-
-          <button class="icon-btn" id="kathaModeBtn" title="કથા મોડ (સ્ક્રીન ચાલુ રાખો)" aria-pressed="false">
-            📖
-          </button>
-
-          <button class="icon-btn" id="readerThemeBtn" title="સેપિયા / નાઇટ સેપિયા બદલો" aria-label="થીમ બદલો">
-            ◐
-          </button>
         </div>
       </div>
 
       <article class="article-view" id="articleView">
-        <header class="article-header">
-          <div class="article-ornament" aria-hidden="true">🪷</div>
-          <h1 class="article-title" id="articleTitle"></h1>
-        </header>
+        <div class="prev-chapter-wrap" id="prevChapterWrap" hidden>
+          <button class="chapter-nav-btn" id="loadPrevChapterBtn" type="button"></button>
+        </div>
 
-        <div class="article-body" id="articleBody"></div>
+        <div class="chapters-container" id="chaptersContainer"></div>
 
-        <div class="article-end-ornament" aria-hidden="true">
+        <div class="next-chapter-sentinel" id="nextChapterSentinel" hidden>
+          <button class="chapter-nav-btn" id="loadNextChapterBtn" type="button"></button>
+        </div>
+
+        <div class="article-end-ornament" id="articleEndOrnament" aria-hidden="true">
           <span>✦</span> <span>ॐ</span> <span>✦</span>
         </div>
       </article>
     </main>
 
-    <!-- Reader Bottom Floating Button: Centered વિષયસૂચિ Only -->
-    <nav class="reader-bottom-bar" id="readerBottomBar" hidden aria-label="વિષયસૂચિ બાર">
-      <button class="bottom-toc-btn" id="openTocSheetBtn" aria-expanded="false">
-        <span class="toc-btn-icon">≡</span>
-        <span class="toc-btn-label" id="tocBtnLabel">વિષયસૂચિ</span>
-      </button>
-    </nav>
-
-    <!-- Bottom Sheet for વિષયસૂચિ (Table of Contents) -->
+    <!-- Sidebar Drawer for વિષયસૂચિ (Table of Contents) -->
     <div class="toc-sheet-backdrop" id="tocSheetBackdrop" hidden></div>
-    <section class="toc-sheet" id="tocSheet" hidden role="dialog" aria-modal="true" aria-labelledby="tocSheetTitle">
-      <div class="toc-sheet-handle" aria-hidden="true"></div>
+    <aside class="toc-sheet" id="tocSheet" hidden role="dialog" aria-modal="true" aria-labelledby="tocSheetTitle">
       <div class="toc-sheet-header">
         <div>
           <h2 id="tocSheetTitle">વિષયસૂચિ</h2>
@@ -192,7 +210,7 @@
         <button class="icon-btn" id="closeTocSheetBtn" aria-label="વિષયસૂચિ બંધ કરો">✕</button>
       </div>
       <ul class="toc-sheet-list" id="tocList"></ul>
-    </section>
+    </aside>
   </div>
 
   <!-- Local Draft / Quick Note Modal -->
