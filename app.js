@@ -1247,33 +1247,87 @@ function renderTocSheetList() {
         : extractMarkdownHeadings(chTopic.content, `ch-${i}-sec`);
     totalHeadings += chHeadings.length;
 
+    const isCurrentChapter = chTopic.id === state.activeTopicId;
+
     if (multiChapter) {
-      const chItem = document.createElement('li');
+      const groupLi = document.createElement('li');
+      groupLi.className = 'toc-chapter-group';
+
+      const row = document.createElement('div');
+      row.className = 'toc-chapter-row';
+
       const chBtn = document.createElement('button');
-      chBtn.className = `toc-item-btn level-1${chTopic.id === state.activeTopicId ? ' active' : ''}`;
+      chBtn.type = 'button';
+      chBtn.className = `toc-item-btn level-1${isCurrentChapter ? ' active' : ''}`;
       chBtn.dataset.headingId = titleId;
+      chBtn.dataset.topicId = chTopic.id;
       chBtn.innerHTML = `<span class="toc-item-bullet">🪷</span><span>${escapeHtml(chTopic.title)}</span>`;
       chBtn.addEventListener('click', () => {
         closeTocSheet();
         navigateToChapter(chTopic.id, titleId);
       });
-      chItem.appendChild(chBtn);
-      el.tocList.appendChild(chItem);
-    }
+      row.appendChild(chBtn);
 
-    for (const h of chHeadings) {
-      const li = document.createElement('li');
-      const btn = document.createElement('button');
-      btn.className = `toc-item-btn level-${h.level}${state.activeHeadingId === h.id ? ' active' : ''}`;
-      btn.dataset.headingId = h.id;
-      const icon = h.level <= 2 ? '🪔' : '•';
-      btn.innerHTML = `<span class="toc-item-bullet">${icon}</span><span>${escapeHtml(h.text)}</span>`;
-      btn.addEventListener('click', () => {
-        closeTocSheet();
-        navigateToChapter(chTopic.id, h.id);
-      });
-      li.appendChild(btn);
-      el.tocList.appendChild(li);
+      let subUl = null;
+      if (chHeadings.length > 0) {
+        subUl = document.createElement('ul');
+        subUl.className = 'toc-sublist';
+        subUl.hidden = !isCurrentChapter;
+
+        const toggleBtn = document.createElement('button');
+        toggleBtn.type = 'button';
+        toggleBtn.className = 'toc-chapter-toggle';
+        toggleBtn.setAttribute('aria-expanded', String(isCurrentChapter));
+        toggleBtn.setAttribute('aria-label', `${chTopic.title} ના મુદ્દા`);
+        toggleBtn.textContent = isCurrentChapter ? '▾' : '▸';
+        toggleBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const willOpen = subUl.hidden;
+          subUl.hidden = !willOpen;
+          toggleBtn.textContent = willOpen ? '▾' : '▸';
+          toggleBtn.setAttribute('aria-expanded', String(willOpen));
+        });
+        row.appendChild(toggleBtn);
+      }
+
+      groupLi.appendChild(row);
+
+      if (subUl) {
+        for (const h of chHeadings) {
+          const subLi = document.createElement('li');
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = `toc-item-btn level-${h.level}${state.activeHeadingId === h.id ? ' active' : ''}`;
+          btn.dataset.headingId = h.id;
+          const icon = h.level <= 2 ? '🪔' : '•';
+          btn.innerHTML = `<span class="toc-item-bullet">${icon}</span><span>${escapeHtml(h.text)}</span>`;
+          btn.addEventListener('click', () => {
+            closeTocSheet();
+            navigateToChapter(chTopic.id, h.id);
+          });
+          subLi.appendChild(btn);
+          subUl.appendChild(subLi);
+        }
+        groupLi.appendChild(subUl);
+      }
+
+      el.tocList.appendChild(groupLi);
+    } else {
+      for (const h of chHeadings) {
+        const li = document.createElement('li');
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `toc-item-btn level-${h.level}${state.activeHeadingId === h.id ? ' active' : ''}`;
+        btn.dataset.headingId = h.id;
+        const icon = h.level <= 2 ? '🪔' : '•';
+        btn.innerHTML = `<span class="toc-item-bullet">${icon}</span><span>${escapeHtml(h.text)}</span>`;
+        btn.addEventListener('click', () => {
+          closeTocSheet();
+          navigateToChapter(chTopic.id, h.id);
+        });
+        li.appendChild(btn);
+        el.tocList.appendChild(li);
+      }
     }
   }
 
@@ -1295,6 +1349,7 @@ let tocCloseTimer = null;
 function openTocSheet() {
   closeReaderSettingsMenu();
   clearTimeout(tocCloseTimer);
+  renderTocSheetList();
   updateActiveHeadingHighlight();
   el.tocSheet.style.transform = '';
   el.tocSheet.classList.remove('dragging');
@@ -1305,6 +1360,11 @@ function openTocSheet() {
   el.tocSheetBackdrop.classList.add('open');
   el.tocSheet.classList.add('open');
   el.openTocSheetBtn.setAttribute('aria-expanded', 'true');
+
+  const activeItem = el.tocList.querySelector('.toc-item-btn.active');
+  if (activeItem) {
+    activeItem.scrollIntoView({ block: 'center', behavior: 'auto' });
+  }
 }
 
 function closeTocSheet() {
@@ -1324,19 +1384,21 @@ function closeTocSheet() {
 
 function setupTocSheetSwipeClose() {
   let startX = 0;
+  let startY = 0;
   let currentDx = 0;
-  let dragging = false;
+  let swipeMode = null; // null | 'horizontal' | 'vertical'
 
   el.tocSheet.addEventListener(
     'touchstart',
     (e) => {
       if (e.touches.length !== 1) {
-        dragging = false;
+        swipeMode = 'vertical';
         return;
       }
       startX = e.touches[0].clientX;
+      startY = e.touches[0].clientY;
       currentDx = 0;
-      dragging = true;
+      swipeMode = null;
     },
     { passive: true }
   );
@@ -1344,8 +1406,22 @@ function setupTocSheetSwipeClose() {
   el.tocSheet.addEventListener(
     'touchmove',
     (e) => {
-      if (!dragging || e.touches.length !== 1) return;
+      if (swipeMode === 'vertical' || e.touches.length !== 1) return;
       const dx = e.touches[0].clientX - startX;
+      const dy = e.touches[0].clientY - startY;
+
+      if (swipeMode === null) {
+        if (Math.abs(dy) > 8 && Math.abs(dy) >= Math.abs(dx)) {
+          swipeMode = 'vertical';
+          return;
+        }
+        if (dx < -14 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+          swipeMode = 'horizontal';
+        } else {
+          return;
+        }
+      }
+
       if (dx < 0) {
         currentDx = dx;
         el.tocSheet.classList.add('dragging');
@@ -1362,8 +1438,9 @@ function setupTocSheetSwipeClose() {
   el.tocSheet.addEventListener(
     'touchend',
     () => {
-      if (!dragging) return;
-      dragging = false;
+      const wasHorizontal = swipeMode === 'horizontal';
+      swipeMode = null;
+      if (!wasHorizontal) return;
       el.tocSheet.classList.remove('dragging');
       if (currentDx < -60) {
         closeTocSheet();
