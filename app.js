@@ -34,7 +34,6 @@ const state = {
 // DOM Elements
 const el = {
   homeTopbar: document.getElementById('homeTopbar'),
-  backToListBtn: document.getElementById('backToListBtn'),
   statusDot: document.getElementById('statusDot'),
   statusText: document.getElementById('statusText'),
   syncNowBtn: document.getElementById('syncNowBtn'),
@@ -75,6 +74,7 @@ const el = {
   readerSettingsMenu: document.getElementById('readerSettingsMenu'),
   kathaModeState: document.getElementById('kathaModeState'),
   readerThemeState: document.getElementById('readerThemeState'),
+  chapterStrip: document.getElementById('chapterStrip'),
 
   articleView: document.getElementById('articleView'),
   prevChapterWrap: document.getElementById('prevChapterWrap'),
@@ -327,12 +327,19 @@ function renderMarkdown(mdText, idPrefix = 'sec') {
     }
   };
 
+  const isColophonText = (txt) => /^[*_\s]*[ઈઇ]તિ\s*શ્રી/u.test(txt.trim());
+
   const closeQuote = () => {
     if (quoteLines.length > 0) {
+      const rawJoined = quoteLines.join(' ').trim();
       const inner = quoteLines
         .map((q) => formatInlineMarkdown(q, false))
         .join('<br />');
-      html.push(`<blockquote><p>${inner}</p></blockquote>`);
+      if (isColophonText(rawJoined)) {
+        html.push(`<div class="colophon-note">${inner}</div>`);
+      } else {
+        html.push(`<blockquote><p>${inner}</p></blockquote>`);
+      }
       quoteLines = [];
     }
   };
@@ -1067,6 +1074,78 @@ function loadAdjacentChapter(direction) {
   }
 }
 
+function extractMarkdownHeadings(mdText, idPrefix) {
+  const headings = [];
+  for (const rawLine of mdText.replace(/\r\n/g, '\n').split('\n')) {
+    const m = rawLine.trim().match(/^(#{1,3})\s+(.+)$/);
+    if (m) {
+      headings.push({
+        level: m[1].length,
+        text: m[2].trim(),
+        id: `${idPrefix}-${headings.length + 1}`,
+      });
+    }
+  }
+  return headings;
+}
+
+function renderChapterStrip() {
+  if (!el.chapterStrip) return;
+  if (state.readerChapterList.length <= 1) {
+    el.chapterStrip.hidden = true;
+    el.chapterStrip.innerHTML = '';
+    return;
+  }
+  el.chapterStrip.hidden = false;
+  el.chapterStrip.innerHTML = '';
+
+  for (const topic of state.readerChapterList) {
+    const pill = document.createElement('button');
+    pill.type = 'button';
+    pill.className = `chapter-strip-pill${topic.id === state.activeTopicId ? ' active' : ''}`;
+    pill.dataset.topicId = topic.id;
+    pill.textContent = topic.title;
+    pill.addEventListener('click', () => navigateToChapter(topic.id));
+    el.chapterStrip.appendChild(pill);
+  }
+  updateChapterStripHighlight(false);
+}
+
+function updateChapterStripHighlight(smooth = true) {
+  if (!el.chapterStrip || el.chapterStrip.hidden) return;
+  let activePill = null;
+  for (const pill of el.chapterStrip.querySelectorAll('.chapter-strip-pill')) {
+    const isActive = pill.dataset.topicId === state.activeTopicId;
+    pill.classList.toggle('active', isActive);
+    if (isActive) activePill = pill;
+  }
+  if (activePill) {
+    activePill.scrollIntoView({
+      inline: 'center',
+      block: 'nearest',
+      behavior: smooth ? 'smooth' : 'auto',
+    });
+  }
+}
+
+function navigateToChapter(topicId, targetElementId = null) {
+  const loaded = state.loadedChapters.find((ch) => ch.topic.id === topicId);
+  if (loaded) {
+    const elToScroll = targetElementId ? document.getElementById(targetElementId) : loaded.sectionEl;
+    if (elToScroll) {
+      elToScroll.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+    return;
+  }
+  openTopic(topicId);
+  if (targetElementId) {
+    requestAnimationFrame(() => {
+      const target = document.getElementById(targetElementId);
+      if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  }
+}
+
 function renderArticle(topic, scrollToTop = true) {
   state.readerChapterList = getReaderChapterList(topic);
   const startIdx = Math.max(
@@ -1082,6 +1161,7 @@ function renderArticle(topic, scrollToTop = true) {
   state.loadedChapters.push(firstBlock);
 
   updateReaderBookmarkButton(topic.id);
+  renderChapterStrip();
   refreshChapterNavControls();
   rebuildReaderHeadingsAndToc();
 
@@ -1150,42 +1230,38 @@ function setupSwipeNavigation() {
 
 /* ---------------- Sidebar Drawer: વિષયસૂચિ ---------------- */
 function renderTocSheetList() {
-  const headings = state.currentHeadings;
-  const multiChapter = state.loadedChapters.length > 1;
+  const chapters = state.readerChapterList.length > 0
+    ? state.readerChapterList
+    : state.loadedChapters.map((c) => c.topic);
+  const multiChapter = chapters.length > 1;
   el.tocList.innerHTML = '';
 
-  if (headings.length === 0 && !multiChapter) {
-    el.tocSheetCount.textContent = '૦ મુદ્દા';
-    const empty = document.createElement('li');
-    empty.className = 'toc-chapter-label';
-    empty.textContent = 'આ કથામાં કોઈ પેટા-મુદ્દા નથી';
-    el.tocList.appendChild(empty);
-    return;
-  }
+  let totalHeadings = 0;
 
-  el.tocSheetCount.textContent = multiChapter
-    ? `${state.loadedChapters.length} પ્રકરણ • ${headings.length} મુદ્દા`
-    : `${headings.length} મુદ્દા`;
+  for (let i = 0; i < chapters.length; i++) {
+    const chTopic = chapters[i];
+    const titleId = `ch-${i}-title`;
+    const chHeadings =
+      chTopic.format === '.txt'
+        ? []
+        : extractMarkdownHeadings(chTopic.content, `ch-${i}-sec`);
+    totalHeadings += chHeadings.length;
 
-  for (const ch of state.loadedChapters) {
     if (multiChapter) {
       const chItem = document.createElement('li');
       const chBtn = document.createElement('button');
-      chBtn.className = 'toc-item-btn level-1';
-      chBtn.dataset.headingId = ch.titleId;
-      chBtn.innerHTML = `<span class="toc-item-bullet">🪷</span><span>${escapeHtml(ch.topic.title)}</span>`;
+      chBtn.className = `toc-item-btn level-1${chTopic.id === state.activeTopicId ? ' active' : ''}`;
+      chBtn.dataset.headingId = titleId;
+      chBtn.innerHTML = `<span class="toc-item-bullet">🪷</span><span>${escapeHtml(chTopic.title)}</span>`;
       chBtn.addEventListener('click', () => {
         closeTocSheet();
-        const target = document.getElementById(ch.titleId);
-        if (target) {
-          target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        }
+        navigateToChapter(chTopic.id, titleId);
       });
       chItem.appendChild(chBtn);
       el.tocList.appendChild(chItem);
     }
 
-    for (const h of ch.headings) {
+    for (const h of chHeadings) {
       const li = document.createElement('li');
       const btn = document.createElement('button');
       btn.className = `toc-item-btn level-${h.level}${state.activeHeadingId === h.id ? ' active' : ''}`;
@@ -1194,14 +1270,23 @@ function renderTocSheetList() {
       btn.innerHTML = `<span class="toc-item-bullet">${icon}</span><span>${escapeHtml(h.text)}</span>`;
       btn.addEventListener('click', () => {
         closeTocSheet();
-        const target = document.getElementById(h.id);
-        if (target) {
-          target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        }
+        navigateToChapter(chTopic.id, h.id);
       });
       li.appendChild(btn);
       el.tocList.appendChild(li);
     }
+  }
+
+  if (totalHeadings === 0 && !multiChapter) {
+    el.tocSheetCount.textContent = '૦ મુદ્દા';
+    const empty = document.createElement('li');
+    empty.className = 'toc-chapter-label';
+    empty.textContent = 'આ કથામાં કોઈ પેટા-મુદ્દા નથી';
+    el.tocList.appendChild(empty);
+  } else {
+    el.tocSheetCount.textContent = multiChapter
+      ? `${chapters.length} પ્રકરણ • ${totalHeadings} મુદ્દા`
+      : `${totalHeadings} મુદ્દા`;
   }
 }
 
@@ -1318,6 +1403,7 @@ function syncActiveChapterOnScroll() {
   if (currentTopicId && currentTopicId !== state.activeTopicId) {
     state.activeTopicId = currentTopicId;
     updateReaderBookmarkButton(currentTopicId);
+    updateChapterStripHighlight(true);
     history.replaceState({ view: 'reader', topicId: currentTopicId }, '', `#${encodeURIComponent(currentTopicId)}`);
   }
 }
@@ -1568,7 +1654,6 @@ async function init() {
   const lastSync = await dbGetMeta('lastSync', '');
   if (lastSync) el.lastSyncTime.textContent = `છેલ્લું સિંક: ${lastSync}`;
 
-  el.backToListBtn.addEventListener('click', () => showHomeScreen());
   el.tabVishay.addEventListener('click', () => setActiveSection('vishay'));
   el.tabShastra.addEventListener('click', () => setActiveSection('shastra'));
   el.folderBackBtn.addEventListener('click', () => {

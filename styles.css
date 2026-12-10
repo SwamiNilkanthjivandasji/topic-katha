@@ -28,6 +28,9 @@
   --bg-quote: #F4E4E8;
   --border-quote: #D29AB0;
   --ink-quote: #8E1B4D;
+  --bg-colophon: #E6F0EA;
+  --border-colophon: #9EC4AE;
+  --ink-colophon: #1B5E3C;
   --ink-person: #1D4E89;
   --ink-place: #1B6B46;
   --bg-code: #E7D8B9;
@@ -71,6 +74,9 @@ html[data-theme="night-sepia"] {
   --bg-quote: #33242B;
   --border-quote: #7A445B;
   --ink-quote: #F28BB5;
+  --bg-colophon: #1F2E26;
+  --border-colophon: #466B56;
+  --ink-colophon: #7FD8A8;
   --ink-person: #7EB6FF;
   --ink-place: #6FD4A4;
   --bg-code: #382E24;
@@ -715,19 +721,64 @@ textarea {
   scroll-behavior: smooth;
 }
 
-/* Sticky reader topbar — keeps Index & Settings accessible without floating over bottom text */
+/* Sticky reader topbar — keeps Index, Settings & Chapter Strip accessible */
 .reader-topbar {
   position: sticky;
   top: 0;
   z-index: 25;
   max-width: 740px;
   margin: 0 auto;
-  padding: max(10px, env(safe-area-inset-top)) 4px 10px;
+  padding: max(8px, env(safe-area-inset-top)) 4px 6px;
   background: var(--bg-page);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.reader-topbar-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+}
+
+.chapter-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  padding: 2px 0 4px;
+}
+
+.chapter-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.chapter-strip-pill {
+  flex: 0 0 auto;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--ink-secondary);
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.chapter-strip-pill:hover {
+  background: var(--bg-hover);
+  color: var(--ink-primary);
+}
+
+.chapter-strip-pill.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #FAF4E6;
 }
 
 .reader-topbar-left {
@@ -1003,6 +1054,19 @@ textarea {
 
 .article-body blockquote p:last-child {
   margin-bottom: 0;
+}
+
+.article-body .colophon-note {
+  margin: 1.1em 0;
+  padding: 10px 14px;
+  background: var(--bg-colophon);
+  border: 1px dashed var(--border-colophon);
+  border-radius: var(--radius-md);
+  color: var(--ink-colophon);
+  font-weight: 700;
+  font-size: 0.94em;
+  line-height: 1.55;
+  text-align: center;
 }
 
 .article-body hr {
