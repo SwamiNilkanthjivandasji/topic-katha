@@ -85,6 +85,20 @@ def upload_doc(doc_id: str, fields: dict, id_token: str):
         return resp.status
 
 
+def delete_doc(doc_id: str, id_token: str):
+    url = (
+        f"https://firestore.googleapis.com/v1/projects/{FIREBASE_PROJECT_ID}"
+        f"/databases/(default)/documents/kathas/{urllib.parse.quote(doc_id, safe='')}"
+    )
+    req = urllib.request.Request(
+        url,
+        headers={"Authorization": f"Bearer {id_token}"},
+        method="DELETE",
+    )
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        return resp.status
+
+
 def collect_files(folder: Path, section: str):
     if not folder.exists():
         return []
@@ -121,16 +135,21 @@ def collect_files(folder: Path, section: str):
     return out
 
 
-def fetch_existing_hashes(id_token: str) -> dict[str, str]:
-    """Fetch {doc_id: updatedAt} from Firestore so unchanged files are skipped."""
-    existing: dict[str, str] = {}
+def fetch_existing_docs(id_token: str) -> dict[str, dict]:
+    """Fetch {doc_id: {updatedAt, title, folderPath}} from Firestore."""
+    existing: dict[str, dict] = {}
     page_token = ""
     base = (
         f"https://firestore.googleapis.com/v1/projects/{FIREBASE_PROJECT_ID}"
         f"/databases/(default)/documents/kathas"
     )
     while True:
-        params = ["pageSize=300", "mask.fieldPaths=updatedAt"]
+        params = [
+            "pageSize=300",
+            "mask.fieldPaths=updatedAt",
+            "mask.fieldPaths=title",
+            "mask.fieldPaths=folderPath",
+        ]
         if page_token:
             params.append(f"pageToken={urllib.parse.quote(page_token)}")
         url = f"{base}?{'&'.join(params)}"
@@ -141,8 +160,12 @@ def fetch_existing_hashes(id_token: str) -> dict[str, str]:
             data = json.loads(resp.read().decode("utf-8"))
         for doc in data.get("documents", []):
             doc_id = doc["name"].rsplit("/", 1)[-1]
-            upd = doc.get("fields", {}).get("updatedAt", {}).get("stringValue", "")
-            existing[doc_id] = upd
+            fields = doc.get("fields", {})
+            existing[doc_id] = {
+                "updatedAt": fields.get("updatedAt", {}).get("stringValue", ""),
+                "title": fields.get("title", {}).get("stringValue", doc_id),
+                "folderPath": fields.get("folderPath", {}).get("stringValue", ""),
+            }
         page_token = data.get("nextPageToken", "")
         if not page_token:
             break
@@ -150,6 +173,7 @@ def fetch_existing_hashes(id_token: str) -> dict[str, str]:
 
 
 def main():
+    auto_delete = "--delete-stale" in sys.argv
     items = collect_files(TOPICS_DIR, "vishay") + collect_files(SHASTRA_DIR, "shastra")
     print(f"Found {len(items)} local Katha files.")
     if not items:
@@ -165,38 +189,66 @@ def main():
         return
 
     print("Checking existing files in Firebase...")
-    existing_hashes = fetch_existing_hashes(id_token)
-    to_upload = [it for it in items if existing_hashes.get(it[0]) != it[2]["updatedAt"]]
+    existing_docs = fetch_existing_docs(id_token)
+    local_ids = {it[0] for it in items}
+    to_upload = [
+        it for it in items if existing_docs.get(it[0], {}).get("updatedAt") != it[2]["updatedAt"]
+    ]
+    stale_ids = [doc_id for doc_id in existing_docs if doc_id not in local_ids]
     skipped = len(items) - len(to_upload)
-    print(f"Already up-to-date (skipped): {skipped} | New/Updated to upload: {len(to_upload)}")
+    print(
+        f"Already up-to-date (skipped): {skipped} | New/Updated to upload: {len(to_upload)} | Old/Removed in Firebase: {len(stale_ids)}"
+    )
 
-    if not to_upload:
-        print("All files are already up-to-date in Firebase!")
-        return
+    if to_upload:
+        success = 0
+        failed = 0
 
-    success = 0
-    failed = 0
+        def worker(item):
+            doc_id, rel_key, fields = item
+            try:
+                upload_doc(doc_id, fields, id_token)
+                return True, rel_key, ""
+            except Exception as exc:
+                return False, rel_key, str(exc)
 
-    def worker(item):
-        doc_id, rel_key, fields = item
-        try:
-            upload_doc(doc_id, fields, id_token)
-            return True, rel_key, ""
-        except Exception as exc:
-            return False, rel_key, str(exc)
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            futures = [pool.submit(worker, it) for it in to_upload]
+            for idx, fut in enumerate(as_completed(futures), 1):
+                ok, rel_key, err = fut.result()
+                if ok:
+                    success += 1
+                    print(f"[{idx}/{len(to_upload)}] OK: {rel_key}")
+                else:
+                    failed += 1
+                    print(f"[{idx}/{len(to_upload)}] FAILED {rel_key}: {err}")
 
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        futures = [pool.submit(worker, it) for it in to_upload]
-        for idx, fut in enumerate(as_completed(futures), 1):
-            ok, rel_key, err = fut.result()
-            if ok:
-                success += 1
-                print(f"[{idx}/{len(to_upload)}] OK: {rel_key}")
-            else:
-                failed += 1
-                print(f"[{idx}/{len(to_upload)}] FAILED {rel_key}: {err}")
+        print(f"\nUploaded {success}/{len(to_upload)} Kathas (skipped: {skipped}, failed: {failed}).")
+    else:
+        print("All local files are already up-to-date in Firebase!")
 
-    print(f"\nDone! Uploaded {success}/{len(to_upload)} Kathas (skipped: {skipped}, failed: {failed}).")
+    if stale_ids:
+        print(f"\nFound {len(stale_ids)} old document(s) in Firebase that are no longer in local folders:")
+        for doc_id in stale_ids:
+            info = existing_docs[doc_id]
+            loc = f"{info['folderPath']}/" if info["folderPath"] else ""
+            print(f"  - {loc}{info['title']} ({doc_id})")
+
+        should_delete = auto_delete
+        if not should_delete:
+            ans = input("\nDelete these old documents from Firebase? (y/N): ").strip().lower()
+            should_delete = ans in {"y", "yes"}
+
+        if should_delete:
+            deleted = 0
+            for doc_id in stale_ids:
+                try:
+                    delete_doc(doc_id, id_token)
+                    deleted += 1
+                    print(f"Deleted: {existing_docs[doc_id]['title']} ({doc_id})")
+                except Exception as exc:
+                    print(f"FAILED delete {doc_id}: {exc}")
+            print(f"Deleted {deleted}/{len(stale_ids)} old documents.")
 
 
 if __name__ == "__main__":
