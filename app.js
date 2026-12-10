@@ -697,14 +697,46 @@ async function loadTopicsFromDB() {
   }
 }
 
-function setActiveSection(section) {
+function applySectionUI(section) {
   state.activeSection = section;
-  state.currentFolderPath = [];
   el.tabVishay.classList.toggle('active', section === 'vishay');
   el.tabVishay.setAttribute('aria-selected', String(section === 'vishay'));
   el.tabShastra.classList.toggle('active', section === 'shastra');
   el.tabShastra.setAttribute('aria-selected', String(section === 'shastra'));
+}
+
+function restoreHomeNavigation(section, folderPath = []) {
+  const sectionChanged = state.activeSection !== section;
+  applySectionUI(section);
+  state.currentFolderPath = folderPath;
+  if (sectionChanged) {
+    applyFilters();
+  } else {
+    renderTopicsDirectory();
+  }
+}
+
+function setActiveSection(section, fromPopState = false) {
+  const prevSection = state.activeSection;
+  applySectionUI(section);
+  state.currentFolderPath = [];
   applyFilters();
+
+  if (!fromPopState && section !== prevSection) {
+    if (section === 'shastra') {
+      history.pushState(
+        { view: 'home', section: 'shastra', folderPath: [] },
+        '',
+        location.pathname + location.search
+      );
+    } else {
+      history.replaceState(
+        { view: 'home', section: 'vishay', folderPath: [] },
+        '',
+        location.pathname + location.search
+      );
+    }
+  }
 }
 
 function getTopicFolderParts(topic) {
@@ -813,6 +845,11 @@ function renderTopicsDirectory() {
     `;
     fCard.addEventListener('click', () => {
       state.currentFolderPath.push(folderName);
+      history.pushState(
+        { view: 'home', section: state.activeSection, folderPath: [...state.currentFolderPath] },
+        '',
+        location.pathname + location.search
+      );
       renderTopicsDirectory();
     });
     el.topicsDirectory.appendChild(fCard);
@@ -1336,8 +1373,12 @@ async function init() {
   el.tabShastra.addEventListener('click', () => setActiveSection('shastra'));
   el.folderBackBtn.addEventListener('click', () => {
     if (state.currentFolderPath.length > 0) {
-      state.currentFolderPath.pop();
-      renderTopicsDirectory();
+      if (history.state?.view === 'home' && (history.state?.folderPath?.length || 0) > 0) {
+        history.back();
+      } else {
+        state.currentFolderPath.pop();
+        renderTopicsDirectory();
+      }
     }
   });
 
@@ -1397,7 +1438,7 @@ async function init() {
   updateConnectionUI();
 
   // Browser / PWA Back button support
-  window.addEventListener('popstate', () => {
+  window.addEventListener('popstate', (e) => {
     if (!el.tocSheet.hidden) {
       closeTocSheet();
       return;
@@ -1405,8 +1446,20 @@ async function init() {
     const hashId = decodeURIComponent(location.hash.replace(/^#/, ''));
     if (hashId && state.topics.some((t) => t.id === hashId)) {
       openTopic(hashId, true);
-    } else if (state.activeTopicId) {
+      return;
+    }
+    if (state.activeTopicId) {
       showHomeScreen(true);
+    }
+    if (!state.activeTopicId) {
+      const targetSection = e.state?.section === 'shastra' ? 'shastra' : 'vishay';
+      const targetFolderPath = Array.isArray(e.state?.folderPath) ? [...e.state.folderPath] : [];
+      if (
+        targetSection !== state.activeSection ||
+        targetFolderPath.join('/') !== state.currentFolderPath.join('/')
+      ) {
+        restoreHomeNavigation(targetSection, targetFolderPath);
+      }
     }
   });
 
@@ -1420,6 +1473,19 @@ async function init() {
         el.noteModal.close();
       } else if (state.activeTopicId) {
         showHomeScreen();
+      } else if (state.currentFolderPath.length > 0) {
+        if (history.state?.view === 'home' && (history.state?.folderPath?.length || 0) > 0) {
+          history.back();
+        } else {
+          state.currentFolderPath.pop();
+          renderTopicsDirectory();
+        }
+      } else if (state.activeSection === 'shastra') {
+        if (history.state?.view === 'home' && history.state?.section === 'shastra') {
+          history.back();
+        } else {
+          setActiveSection('vishay', true);
+        }
       } else {
         CapApp.exitApp();
       }
