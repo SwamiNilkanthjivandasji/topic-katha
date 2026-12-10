@@ -296,6 +296,7 @@ function renderMarkdown(mdText, idPrefix = 'sec') {
   const headings = [];
   let inList = null;
   let quoteLines = [];
+  let quoteType = 'shastra';
   let paragraphBuffer = [];
 
   const flushParagraph = () => {
@@ -330,6 +331,8 @@ function renderMarkdown(mdText, idPrefix = 'sec') {
         .join('<br />');
       if (isColophonText(rawJoined)) {
         html.push(`<div class="colophon-note">${inner}</div>`);
+      } else if (quoteType === 'kirtan') {
+        html.push(`<blockquote class="kirtan-quote"><p>${inner}</p></blockquote>`);
       } else {
         html.push(`<blockquote><p>${inner}</p></blockquote>`);
       }
@@ -368,9 +371,32 @@ function renderMarkdown(mdText, idPrefix = 'sec') {
       continue;
     }
 
+    const ragaMatch = line.match(/^>>\s*(.+?)\s*>>$/);
+    if (ragaMatch) {
+      flushParagraph();
+      closeList();
+      closeQuote();
+      html.push(
+        `<div class="raga-wrap"><span class="raga-badge">${formatInlineMarkdown(ragaMatch[1].trim(), false)}</span></div>`
+      );
+      continue;
+    }
+
+    if (line.startsWith('>>')) {
+      flushParagraph();
+      closeList();
+      if (quoteLines.length > 0 && quoteType !== 'kirtan') closeQuote();
+      quoteType = 'kirtan';
+      const quoteText = line.replace(/^>>\s?/, '').trim();
+      if (quoteText) quoteLines.push(quoteText);
+      continue;
+    }
+
     if (line.startsWith('>')) {
       flushParagraph();
       closeList();
+      if (quoteLines.length > 0 && quoteType !== 'shastra') closeQuote();
+      quoteType = 'shastra';
       const quoteText = line.replace(/^>\s?/, '').trim();
       if (quoteText) quoteLines.push(quoteText);
       continue;

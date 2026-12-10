@@ -31,6 +31,12 @@
   --bg-colophon: #E6F0EA;
   --border-colophon: #9EC4AE;
   --ink-colophon: #1B5E3C;
+  --bg-kirtan: #F6ECD8;
+  --border-kirtan: #D9A75A;
+  --ink-kirtan: #8A4B08;
+  --bg-raga: #E6EFF8;
+  --border-raga: #9BBCE0;
+  --ink-raga: #1D4E89;
   --ink-person: #1D4E89;
   --ink-place: #1B6B46;
   --bg-code: #E7D8B9;
@@ -77,6 +83,12 @@ html[data-theme="night-sepia"] {
   --bg-colophon: #1F2E26;
   --border-colophon: #466B56;
   --ink-colophon: #7FD8A8;
+  --bg-kirtan: #33291A;
+  --border-kirtan: #8A642B;
+  --ink-kirtan: #F6C177;
+  --bg-raga: #1E2B3A;
+  --border-raga: #476C94;
+  --ink-raga: #7EB6FF;
   --ink-person: #7EB6FF;
   --ink-place: #6FD4A4;
   --bg-code: #382E24;
@@ -1067,6 +1079,32 @@ textarea {
   font-size: 0.94em;
   line-height: 1.55;
   text-align: center;
+}
+
+.article-body blockquote.kirtan-quote {
+  background: var(--bg-kirtan);
+  border-color: var(--border-kirtan);
+  color: var(--ink-kirtan);
+}
+
+.article-body .raga-wrap {
+  text-align: center;
+  margin: 0.95em 0 0.55em;
+}
+
+.article-body .raga-badge {
+  display: inline-block;
+  width: fit-content;
+  max-width: 100%;
+  padding: 5px 16px;
+  background: var(--bg-raga);
+  border: 1px solid var(--border-raga);
+  border-radius: 999px;
+  color: var(--ink-raga);
+  font-weight: 700;
+  font-size: 0.96em;
+  line-height: 1.45;
+  box-shadow: var(--shadow-sm);
 }
 
 .article-body hr {
