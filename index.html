@@ -52,10 +52,6 @@
         <button class="icon-btn" id="newNoteBtn" title="નવી સ્થાનિક નોંધ બનાવો" aria-label="નવી નોંધ">
           ＋
         </button>
-
-        <button class="icon-btn" id="logoutBtn" hidden title="લૉગઆઉટ કરો" aria-label="લૉગઆઉટ">
-          ⎋
-        </button>
       </div>
     </header>
 
@@ -108,11 +104,6 @@
           <button class="bookmark-toggle-btn" id="bookmarkFilterBtn" aria-pressed="false" title="ફક્ત બુકમાર્ક કરેલા ટોપિક">
             ☆ બુકમાર્ક
           </button>
-        </div>
-
-        <div class="folder-breadcrumb-bar" id="folderBreadcrumbBar" hidden>
-          <button class="btn-secondary btn-sm" id="folderBackBtn">← પાછા</button>
-          <div class="folder-breadcrumb-trail" id="folderBreadcrumbTrail"></div>
         </div>
 
         <div class="list-summary-bar">
@@ -183,15 +174,9 @@
       </div>
 
       <article class="article-view" id="articleView">
-        <div class="prev-chapter-wrap" id="prevChapterWrap" hidden>
-          <button class="chapter-nav-btn" id="loadPrevChapterBtn" type="button"></button>
-        </div>
-
         <div class="chapters-container" id="chaptersContainer"></div>
 
-        <div class="next-chapter-sentinel" id="nextChapterSentinel" hidden>
-          <button class="chapter-nav-btn" id="loadNextChapterBtn" type="button"></button>
-        </div>
+        <div class="next-chapter-sentinel" id="nextChapterSentinel" hidden></div>
 
         <div class="article-end-ornament" id="articleEndOrnament" aria-hidden="true">
           <span>✦</span> <span>ॐ</span> <span>✦</span>

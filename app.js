@@ -44,7 +44,6 @@ const el = {
   themeToggleBtn: document.getElementById('themeToggleBtn'),
   readerThemeBtn: document.getElementById('readerThemeBtn'),
   newNoteBtn: document.getElementById('newNoteBtn'),
-  logoutBtn: document.getElementById('logoutBtn'),
 
   loginView: document.getElementById('loginView'),
   loginForm: document.getElementById('loginForm'),
@@ -59,9 +58,6 @@ const el = {
   searchInput: document.getElementById('searchInput'),
   clearSearchBtn: document.getElementById('clearSearchBtn'),
   bookmarkFilterBtn: document.getElementById('bookmarkFilterBtn'),
-  folderBreadcrumbBar: document.getElementById('folderBreadcrumbBar'),
-  folderBackBtn: document.getElementById('folderBackBtn'),
-  folderBreadcrumbTrail: document.getElementById('folderBreadcrumbTrail'),
   topicCountLabel: document.getElementById('topicCountLabel'),
   lastSyncTime: document.getElementById('lastSyncTime'),
   topicsDirectory: document.getElementById('topicsDirectory'),
@@ -77,11 +73,8 @@ const el = {
   chapterStrip: document.getElementById('chapterStrip'),
 
   articleView: document.getElementById('articleView'),
-  prevChapterWrap: document.getElementById('prevChapterWrap'),
-  loadPrevChapterBtn: document.getElementById('loadPrevChapterBtn'),
   chaptersContainer: document.getElementById('chaptersContainer'),
   nextChapterSentinel: document.getElementById('nextChapterSentinel'),
-  loadNextChapterBtn: document.getElementById('loadNextChapterBtn'),
   articleEndOrnament: document.getElementById('articleEndOrnament'),
 
   openTocSheetBtn: document.getElementById('openTocSheetBtn'),
@@ -690,14 +683,12 @@ function showLoginScreen() {
   el.loginView.hidden = false;
   el.homeView.hidden = true;
   el.readerScroll.hidden = true;
-  el.logoutBtn.hidden = true;
   el.syncNowBtn.hidden = true;
 }
 
 function hideLoginScreen() {
   el.loginView.hidden = true;
   el.homeView.hidden = false;
-  el.logoutBtn.hidden = false;
   el.syncNowBtn.hidden = false;
 }
 
@@ -788,14 +779,6 @@ function applyFilters() {
 function renderTopicsDirectory() {
   const q = state.searchQuery.trim();
   const isFlatSearch = Boolean(q || state.onlyBookmarks);
-
-  if (!isFlatSearch && state.currentFolderPath.length > 0) {
-    el.folderBreadcrumbBar.hidden = false;
-    const rootLabel = state.activeSection === 'shastra' ? 'શાસ્ત્ર કથા' : 'વિષયવાર કથા';
-    el.folderBreadcrumbTrail.textContent = `${rootLabel} › ${state.currentFolderPath.join(' › ')}`;
-  } else {
-    el.folderBreadcrumbBar.hidden = true;
-  }
 
   el.topicsDirectory.innerHTML = '';
 
@@ -1012,21 +995,10 @@ function rebuildReaderHeadingsAndToc() {
 }
 
 function refreshChapterNavControls() {
-  const firstIdx = state.loadedChapters[0]?.index ?? 0;
   const lastIdx = state.loadedChapters[state.loadedChapters.length - 1]?.index ?? 0;
 
-  if (firstIdx > 0) {
-    const prevTopic = state.readerChapterList[firstIdx - 1];
-    el.prevChapterWrap.hidden = false;
-    el.loadPrevChapterBtn.textContent = `↑ અગાઉનું પ્રકરણ: ${prevTopic.title}`;
-  } else {
-    el.prevChapterWrap.hidden = true;
-  }
-
   if (lastIdx < state.readerChapterList.length - 1) {
-    const nextTopic = state.readerChapterList[lastIdx + 1];
     el.nextChapterSentinel.hidden = false;
-    el.loadNextChapterBtn.textContent = `↓ આગળનું પ્રકરણ: ${nextTopic.title}`;
     el.articleEndOrnament.hidden = true;
   } else {
     el.nextChapterSentinel.hidden = true;
@@ -1146,7 +1118,10 @@ function navigateToChapter(topicId, targetElementId = null) {
   }
 }
 
+let allowAutoPrepend = false;
+
 function renderArticle(topic, scrollToTop = true) {
+  allowAutoPrepend = false;
   state.readerChapterList = getReaderChapterList(topic);
   const startIdx = Math.max(
     0,
@@ -1156,18 +1131,39 @@ function renderArticle(topic, scrollToTop = true) {
   el.chaptersContainer.innerHTML = '';
   state.loadedChapters = [];
 
-  const firstBlock = buildChapterBlock(topic, startIdx);
-  el.chaptersContainer.appendChild(firstBlock.sectionEl);
-  state.loadedChapters.push(firstBlock);
+  const preStart = Math.max(0, startIdx - 1);
+  const postEnd = Math.min(state.readerChapterList.length - 1, startIdx + 1);
+  let targetBlock = null;
+
+  for (let i = preStart; i <= postEnd; i++) {
+    const chTopic = state.readerChapterList[i];
+    const block = buildChapterBlock(chTopic, i);
+    el.chaptersContainer.appendChild(block.sectionEl);
+    state.loadedChapters.push(block);
+    if (i === startIdx) targetBlock = block;
+  }
 
   updateReaderBookmarkButton(topic.id);
   renderChapterStrip();
   refreshChapterNavControls();
   rebuildReaderHeadingsAndToc();
 
-  if (scrollToTop) {
-    el.readerScroll.scrollTo({ top: 0, behavior: 'auto' });
+  if (scrollToTop && targetBlock) {
+    const prevBehavior = el.readerScroll.style.scrollBehavior;
+    el.readerScroll.style.scrollBehavior = 'auto';
+    if (startIdx === 0) {
+      el.readerScroll.scrollTop = 0;
+    } else {
+      const topbarEl = document.getElementById('readerTopbar');
+      const offset = (topbarEl ? topbarEl.offsetHeight : 0) + 6;
+      el.readerScroll.scrollTop = Math.max(0, targetBlock.sectionEl.offsetTop - offset);
+    }
+    el.readerScroll.style.scrollBehavior = prevBehavior;
   }
+
+  requestAnimationFrame(() => {
+    allowAutoPrepend = true;
+  });
 }
 
 /* ---------------- Swipe Left / Right for Next / Previous ---------------- */
@@ -1197,7 +1193,11 @@ function setupSwipeNavigation() {
   el.readerScroll.addEventListener(
     'touchstart',
     (e) => {
-      if (e.touches.length !== 1 || !el.tocSheet.hidden) {
+      if (
+        e.touches.length !== 1 ||
+        !el.tocSheet.hidden ||
+        e.target.closest?.('#readerTopbar')
+      ) {
         tracking = false;
         return;
       }
@@ -1489,6 +1489,14 @@ function handleReaderScroll() {
   closeReaderSettingsMenu();
   syncActiveChapterOnScroll();
   if (
+    allowAutoPrepend &&
+    state.loadedChapters.length > 0 &&
+    state.loadedChapters[0].index > 0 &&
+    el.readerScroll.scrollTop <= 320
+  ) {
+    loadAdjacentChapter(-1);
+  }
+  if (
     !el.nextChapterSentinel.hidden &&
     el.readerScroll.scrollTop + el.readerScroll.clientHeight >= el.readerScroll.scrollHeight - 420
   ) {
@@ -1733,16 +1741,6 @@ async function init() {
 
   el.tabVishay.addEventListener('click', () => setActiveSection('vishay'));
   el.tabShastra.addEventListener('click', () => setActiveSection('shastra'));
-  el.folderBackBtn.addEventListener('click', () => {
-    if (state.currentFolderPath.length > 0) {
-      if (history.state?.view === 'home' && (history.state?.folderPath?.length || 0) > 0) {
-        history.back();
-      } else {
-        state.currentFolderPath.pop();
-        renderTopicsDirectory();
-      }
-    }
-  });
 
   el.searchInput.addEventListener('input', () => {
     state.searchQuery = el.searchInput.value;
@@ -1787,8 +1785,6 @@ async function init() {
       closeReaderSettingsMenu();
     }
   });
-  el.loadPrevChapterBtn.addEventListener('click', () => loadAdjacentChapter(-1));
-  el.loadNextChapterBtn.addEventListener('click', () => loadAdjacentChapter(1));
   el.openTocSheetBtn.addEventListener('click', openTocSheet);
   el.closeTocSheetBtn.addEventListener('click', closeTocSheet);
   el.tocSheetBackdrop.addEventListener('click', closeTocSheet);
@@ -1893,12 +1889,6 @@ async function init() {
       el.loginSubmitBtn.disabled = false;
       el.loginSubmitBtn.textContent = 'લૉગિન કરો';
     }
-  });
-
-  el.logoutBtn.addEventListener('click', () => {
-    clearStoredAuth();
-    showLoginScreen();
-    showToast('લૉગઆઉટ થઈ ગયું');
   });
 
   await loadTopicsFromDB();
