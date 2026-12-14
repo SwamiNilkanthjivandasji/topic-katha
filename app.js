@@ -36,6 +36,7 @@ const state = {
   userSyncError: '',
   lastUserSync: '',
   searchMeta: new Map(),
+  editMode: false,
 };
 
 const MAX_DOC_BYTES = 950000;
@@ -127,6 +128,8 @@ const el = {
   hlSaveBtn: document.getElementById('hlSaveBtn'),
   hlRemoveBtn: document.getElementById('hlRemoveBtn'),
   hlCloseBtn: document.getElementById('hlCloseBtn'),
+  selToolbar: document.getElementById('selToolbar'),
+  fullEditBtn: document.getElementById('fullEditBtn'),
 };
 
 /* ---------------- IndexedDB Helpers ---------------- */
@@ -344,6 +347,12 @@ function renderMarkdown(mdText, idPrefix = 'sec') {
   let quoteLines = [];
   let quoteType = 'shastra';
   let paragraphBuffer = [];
+  // Source line ranges (for inline editing): data-src="start-end"
+  let pStart = 0;
+  let pEnd = 0;
+  let qStart = null;
+  let qEnd = 0;
+  const src = (a, b) => ` data-src="${a}-${b}"`;
 
   const flushParagraph = () => {
     if (paragraphBuffer.length > 0) {
@@ -355,7 +364,7 @@ function renderMarkdown(mdText, idPrefix = 'sec') {
         })
         .join('')
         .trim();
-      html.push(`<p>${joined}</p>`);
+      html.push(`<p${src(pStart, pEnd)}>${joined}</p>`);
       paragraphBuffer = [];
     }
   };
@@ -370,23 +379,26 @@ function renderMarkdown(mdText, idPrefix = 'sec') {
   const isColophonText = (txt) => /^[*_\s]*[ઈઇ]તિ\s*શ્રી/u.test(txt.trim());
 
   const closeQuote = () => {
+    const qs = src(qStart ?? 0, qEnd);
+    qStart = null;
     if (quoteLines.length > 0) {
       const rawJoined = quoteLines.join(' ').trim();
       const inner = quoteLines
         .map((q) => formatInlineMarkdown(q, false))
         .join('<br />');
       if (isColophonText(rawJoined)) {
-        html.push(`<div class="colophon-note">${inner}</div>`);
+        html.push(`<div class="colophon-note"${qs}>${inner}</div>`);
       } else if (quoteType === 'kirtan') {
-        html.push(`<blockquote class="kirtan-quote"><p>${inner}</p></blockquote>`);
+        html.push(`<blockquote class="kirtan-quote"${qs}><p>${inner}</p></blockquote>`);
       } else {
-        html.push(`<blockquote><p>${inner}</p></blockquote>`);
+        html.push(`<blockquote${qs}><p>${inner}</p></blockquote>`);
       }
       quoteLines = [];
     }
   };
 
-  for (const rawLine of lines) {
+  for (let ln = 0; ln < lines.length; ln++) {
+    const rawLine = lines[ln];
     const line = rawLine.trim();
 
     if (!line) {
@@ -400,7 +412,7 @@ function renderMarkdown(mdText, idPrefix = 'sec') {
       flushParagraph();
       closeList();
       closeQuote();
-      html.push('<hr />');
+      html.push(`<hr${src(ln, ln)} />`);
       continue;
     }
 
@@ -413,7 +425,7 @@ function renderMarkdown(mdText, idPrefix = 'sec') {
       const text = headingMatch[2].trim();
       const id = `${idPrefix}-${headings.length + 1}`;
       headings.push({ level, text, id });
-      html.push(`<h${level} id="${id}">${formatInlineMarkdown(text, false)}</h${level}>`);
+      html.push(`<h${level} id="${id}"${src(ln, ln)}>${formatInlineMarkdown(text, false)}</h${level}>`);
       continue;
     }
 
@@ -423,7 +435,7 @@ function renderMarkdown(mdText, idPrefix = 'sec') {
       closeList();
       closeQuote();
       html.push(
-        `<div class="raga-wrap"><span class="raga-badge">${formatInlineMarkdown(ragaMatch[1].trim(), false)}</span></div>`
+        `<div class="raga-wrap"${src(ln, ln)}><span class="raga-badge">${formatInlineMarkdown(ragaMatch[1].trim(), false)}</span></div>`
       );
       continue;
     }
@@ -433,6 +445,8 @@ function renderMarkdown(mdText, idPrefix = 'sec') {
       closeList();
       if (quoteLines.length > 0 && quoteType !== 'kirtan') closeQuote();
       quoteType = 'kirtan';
+      if (qStart === null) qStart = ln;
+      qEnd = ln;
       const quoteText = line.replace(/^>>\s?/, '').trim();
       if (quoteText) quoteLines.push(quoteText);
       continue;
@@ -443,6 +457,8 @@ function renderMarkdown(mdText, idPrefix = 'sec') {
       closeList();
       if (quoteLines.length > 0 && quoteType !== 'shastra') closeQuote();
       quoteType = 'shastra';
+      if (qStart === null) qStart = ln;
+      qEnd = ln;
       const quoteText = line.replace(/^>\s?/, '').trim();
       if (quoteText) quoteLines.push(quoteText);
       continue;
@@ -458,7 +474,7 @@ function renderMarkdown(mdText, idPrefix = 'sec') {
         html.push('<ul>');
         inList = 'ul';
       }
-      html.push(`<li>${formatInlineMarkdown(ulMatch[1], true)}</li>`);
+      html.push(`<li${src(ln, ln)}>${formatInlineMarkdown(ulMatch[1], true)}</li>`);
       continue;
     }
 
@@ -470,11 +486,13 @@ function renderMarkdown(mdText, idPrefix = 'sec') {
         html.push('<ol>');
         inList = 'ol';
       }
-      html.push(`<li>${formatInlineMarkdown(olMatch[1], true)}</li>`);
+      html.push(`<li${src(ln, ln)}>${formatInlineMarkdown(olMatch[1], true)}</li>`);
       continue;
     }
 
     closeList();
+    if (paragraphBuffer.length === 0) pStart = ln;
+    pEnd = ln;
     paragraphBuffer.push(rawLine);
   }
 
@@ -1034,7 +1052,7 @@ async function loadTopicsFromDB() {
   state.topics = all;
   applyFilters();
 
-  if (state.activeTopicId) {
+  if (state.activeTopicId && !activeEditor) {
     const current = state.topics.find((t) => t.id === state.activeTopicId);
     if (current) renderArticle(current, false);
   }
@@ -1332,6 +1350,8 @@ function showHomeScreen(fromPopState = false) {
   closeTocSheet();
   closeReaderSettingsMenu();
   closeFindBar();
+  if (state.editMode) setEditMode(false);
+  el.selToolbar.hidden = true;
   recordReadingProgress();
   state.activeTopicId = null;
   renderTopicsDirectory();
@@ -1352,6 +1372,7 @@ function openTopic(topicId, fromPopState = false, opts = {}) {
   const topic = state.topics.find((t) => t.id === topicId);
   if (!topic) return;
   const wasOnHome = !state.activeTopicId;
+  if (activeEditor) commitInlineEditor();
   state.activeTopicId = topicId;
   if (!opts.query) closeFindBar();
   if (!fromPopState) {
@@ -1455,7 +1476,7 @@ function recordReadingProgress() {
   touchUserData();
 }
 
-/* ---------------- Highlights & Notes ---------------- */
+/* ---------------- Highlights & Notes (select text → highlight) ---------------- */
 const HL_COLORS = [
   { c: 'yellow', label: 'પીળો' },
   { c: 'green', label: 'લીલો' },
@@ -1479,35 +1500,91 @@ function blockText(node) {
   return (node.textContent || '').replace(/\s+/g, ' ').trim();
 }
 
-function hlKey(topicId, b) {
-  return `${topicId}::${b}`;
+function newHlId() {
+  return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 }
 
-function locateHighlightBlock(sectionEl, h) {
+/** Find the block + character range for a saved highlight (survives small edits). */
+function resolveHighlight(sectionEl, h) {
+  const blocks = [...sectionEl.querySelectorAll('.article-body [data-b]')];
+  const direct = blocks.find((n) => n.dataset.b === String(h.b));
   const prefix = (h.x || '').slice(0, 60);
-  const direct = sectionEl.querySelector(`.article-body [data-b="${h.b}"]`);
-  if (direct && blockText(direct).startsWith(prefix)) return direct;
-  if (!prefix) return null;
-  for (const n of sectionEl.querySelectorAll('.article-body [data-b]')) {
-    if (blockText(n).startsWith(prefix)) return n;
+
+  // Old style (whole paragraph) highlight
+  if (h.q == null) {
+    let node = direct && blockText(direct).startsWith(prefix) ? direct : null;
+    if (!node && prefix) node = blocks.find((n) => blockText(n).startsWith(prefix)) || null;
+    return node ? { node, s: 0, e: node.textContent.length } : null;
   }
-  return null; // કથાનું લખાણ બદલાયું — નોંધ યાદીમાં રહે છે
+
+  const tryNode = (n) => {
+    if (!n) return null;
+    const t = n.textContent;
+    if (t.slice(h.s, h.e) === h.q) return { node: n, s: h.s, e: h.e };
+    const i = t.indexOf(h.q);
+    return i >= 0 ? { node: n, s: i, e: i + h.q.length } : null;
+  };
+  const byPrefix = prefix ? blocks.find((n) => blockText(n).startsWith(prefix)) : null;
+  return tryNode(byPrefix) || tryNode(direct) || blocks.reduce((acc, n) => acc || tryNode(n), null);
 }
 
-function paintHighlight(node, h) {
-  node.classList.remove('hl', 'hl-yellow', 'hl-green', 'hl-pink', 'hl-blue', 'hl-none');
-  delete node.dataset.note;
-  if (!h || h.deleted) return;
-  node.classList.add('hl', `hl-${h.c || 'yellow'}`);
-  if (h.n) node.dataset.note = h.n;
+/** Wrap characters [s, e) of block's text in <mark> elements. */
+function wrapTextRange(block, s, e, make) {
+  const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+  const targets = [];
+  let pos = 0;
+  while (walker.nextNode()) {
+    const node = walker.currentNode;
+    const len = node.nodeValue.length;
+    const a = Math.max(s, pos);
+    const b = Math.min(e, pos + len);
+    if (b > a) targets.push({ node, a: a - pos, b: b - pos });
+    pos += len;
+    if (pos >= e) break;
+  }
+  const marks = [];
+  for (const { node, a, b } of targets) {
+    let mid = node;
+    if (a > 0) mid = mid.splitText(a);
+    if (b - a < mid.nodeValue.length) mid.splitText(b - a);
+    const m = make();
+    mid.parentNode.replaceChild(m, mid);
+    m.appendChild(mid);
+    marks.push(m);
+  }
+  return marks;
+}
+
+function clearHighlightMarks(root) {
+  const parents = new Set();
+  for (const m of root.querySelectorAll('mark.hl')) {
+    const p = m.parentNode;
+    while (m.firstChild) p.insertBefore(m.firstChild, m);
+    p.removeChild(m);
+    parents.add(p);
+  }
+  for (const p of parents) p.normalize();
 }
 
 function applyHighlightsToChapter(topicId, sectionEl) {
-  for (const n of sectionEl.querySelectorAll('.article-body .hl')) paintHighlight(n, null);
-  for (const h of Object.values(state.userData.highlights)) {
-    if (h.deleted || h.id !== topicId) continue;
-    const node = locateHighlightBlock(sectionEl, h);
-    if (node) paintHighlight(node, h);
+  clearHighlightMarks(sectionEl);
+  const entries = Object.entries(state.userData.highlights)
+    .filter(([, h]) => !h.deleted && h.id === topicId)
+    .sort((a, b) => (a[1].t || 0) - (b[1].t || 0));
+  for (const [key, h] of entries) {
+    const r = resolveHighlight(sectionEl, h);
+    if (!r) continue; // કથાનું લખાણ બદલાયું — નોંધ યાદીમાં રહે છે
+    const marks = wrapTextRange(r.node, r.s, r.e, () => {
+      const m = document.createElement('mark');
+      m.className = `hl hl-${h.c || 'yellow'}`;
+      m.dataset.hk = key;
+      return m;
+    });
+    const last = marks[marks.length - 1];
+    if (last && h.n && (h.l || !h.g)) {
+      last.classList.add('hl-end');
+      last.dataset.note = h.n;
+    }
   }
 }
 
@@ -1515,34 +1592,137 @@ function refreshReaderHighlights() {
   for (const ch of state.loadedChapters) applyHighlightsToChapter(ch.topic.id, ch.sectionEl);
 }
 
-function findHighlightForNode(topicId, node) {
-  const text = blockText(node);
-  for (const [key, h] of Object.entries(state.userData.highlights)) {
-    if (h.deleted || h.id !== topicId) continue;
-    if (String(h.b) === node.dataset.b && text.startsWith((h.x || '').slice(0, 60))) return [key, h];
-  }
-  for (const [key, h] of Object.entries(state.userData.highlights)) {
-    if (h.deleted || h.id !== topicId) continue;
-    if (h.x && text.startsWith(h.x.slice(0, 60))) return [key, h];
-  }
-  return [null, null];
+function groupKeys(key) {
+  const h = state.userData.highlights[key];
+  if (!h) return [];
+  if (!h.g) return [key];
+  return Object.entries(state.userData.highlights)
+    .filter(([, x]) => !x.deleted && x.g === h.g)
+    .map(([k]) => k);
 }
 
-let hlTarget = null; // { topicId, node, key, color }
+/* --- text selection → toolbar --- */
+function offsetInBlock(block, container, offset) {
+  const r = document.createRange();
+  r.selectNodeContents(block);
+  r.setEnd(container, offset);
+  return r.toString().length;
+}
 
-function openHighlightSheet(node) {
-  const sectionEl = node.closest('.chapter-block');
-  if (!sectionEl) return;
-  const topicId = sectionEl.dataset.topicId;
-  const [key, h] = findHighlightForNode(topicId, node);
-  hlTarget = { topicId, node, key: key || hlKey(topicId, node.dataset.b), color: h?.c || 'yellow' };
+function getSelectionSegments() {
+  const sel = window.getSelection();
+  if (!sel || sel.isCollapsed || sel.rangeCount === 0) return null;
+  if (el.readerScroll.hidden || state.editMode) return null;
+  const range = sel.getRangeAt(0);
+  const anc =
+    range.commonAncestorContainer.nodeType === 1
+      ? range.commonAncestorContainer
+      : range.commonAncestorContainer.parentElement;
+  const body = anc?.closest('.article-body');
+  if (!body) return null;
+  const sectionEl = body.closest('.chapter-block');
+  const segments = [];
+  for (const block of body.querySelectorAll('[data-b]')) {
+    if (!range.intersectsNode(block)) continue;
+    const t = block.textContent;
+    let s = block.contains(range.startContainer)
+      ? offsetInBlock(block, range.startContainer, range.startOffset)
+      : 0;
+    let e = block.contains(range.endContainer)
+      ? offsetInBlock(block, range.endContainer, range.endOffset)
+      : t.length;
+    ({ s, e } = snapToGraphemes(t, s, e));
+    while (s < e && /\s/.test(t[s])) s++;
+    while (e > s && /\s/.test(t[e - 1])) e--;
+    if (e > s) segments.push({ block, s, e, q: t.slice(s, e) });
+  }
+  return segments.length ? { topicId: sectionEl.dataset.topicId, sectionEl, segments } : null;
+}
 
-  const text = blockText(node);
-  el.hlPreview.textContent = text.length > 160 ? `${text.slice(0, 160)}…` : text;
-  el.hlNoteInput.value = h?.n || '';
-  el.hlRemoveBtn.hidden = !h;
-  renderHlColorButtons();
+const graphemeSegmenter =
+  typeof Intl !== 'undefined' && Intl.Segmenter
+    ? new Intl.Segmenter('gu', { granularity: 'grapheme' })
+    : null;
+
+/** Expand [s, e) so that Gujarati conjuncts / matras are never cut in half. */
+function snapToGraphemes(text, s, e) {
+  if (!graphemeSegmenter) return { s, e };
+  let ns = s;
+  let ne = e;
+  for (const seg of graphemeSegmenter.segment(text)) {
+    const end = seg.index + seg.segment.length;
+    if (seg.index < s && end > s) ns = seg.index;
+    if (seg.index < e && end > e) ne = end;
+    if (seg.index > e) break;
+  }
+  return { s: ns, e: ne };
+}
+
+let pendingSelection = null;
+let selToolbarTimer = null;
+
+function updateSelectionToolbar() {
+  const segs = getSelectionSegments();
+  if (segs) {
+    pendingSelection = segs;
+    el.selToolbar.hidden = false;
+  } else if (!el.hlModal.open) {
+    el.selToolbar.hidden = true;
+    pendingSelection = null;
+  }
+}
+
+function createHighlightsFromSelection(sel, color, note) {
+  const g = sel.segments.length > 1 ? newHlId() : '';
+  const t = Date.now();
+  sel.segments.forEach((seg, i) => {
+    const key = `${sel.topicId}::${newHlId()}`;
+    state.userData.highlights[key] = {
+      id: sel.topicId,
+      b: Number(seg.block.dataset.b),
+      x: blockText(seg.block).slice(0, 60),
+      s: seg.s,
+      e: seg.e,
+      q: seg.q.slice(0, 1500),
+      c: color,
+      n: note,
+      t,
+      ...(g ? { g, l: i === sel.segments.length - 1 ? 1 : 0 } : {}),
+    };
+  });
+  applyHighlightsToChapter(sel.topicId, sel.sectionEl);
+  touchUserData();
   window.getSelection()?.removeAllRanges();
+  el.selToolbar.hidden = true;
+  pendingSelection = null;
+}
+
+/* --- highlight / note sheet --- */
+let hlTarget = null; // { mode: 'new', sel, color } | { mode: 'edit', keys, topicId, color }
+
+function openHighlightSheetForSelection() {
+  if (!pendingSelection) return;
+  hlTarget = { mode: 'new', sel: pendingSelection, color: 'yellow' };
+  const text = pendingSelection.segments.map((s) => s.q).join(' … ');
+  el.hlPreview.textContent = text.length > 220 ? `${text.slice(0, 220)}…` : text;
+  el.hlNoteInput.value = '';
+  el.hlRemoveBtn.hidden = true;
+  renderHlColorButtons();
+  el.hlModal.showModal();
+}
+
+function openHighlightSheetForMark(mark) {
+  const key = mark.dataset.hk;
+  const h = state.userData.highlights[key];
+  if (!h) return;
+  const keys = groupKeys(key);
+  const items = keys.map((k) => state.userData.highlights[k]);
+  hlTarget = { mode: 'edit', keys, topicId: h.id, color: h.c || 'yellow' };
+  const text = items.map((x) => x.q ?? x.x ?? '').join(' … ');
+  el.hlPreview.textContent = text.length > 220 ? `${text.slice(0, 220)}…` : text;
+  el.hlNoteInput.value = h.n || '';
+  el.hlRemoveBtn.hidden = false;
+  renderHlColorButtons();
   el.hlModal.showModal();
 }
 
@@ -1562,30 +1742,29 @@ function renderHlColorButtons() {
   }
 }
 
+function repaintTopic(topicId) {
+  const sectionEl = getChapterSection(topicId);
+  if (sectionEl) applyHighlightsToChapter(topicId, sectionEl);
+}
+
 function saveHighlight() {
   if (!hlTarget) return;
-  const { topicId, node, key, color } = hlTarget;
   const note = el.hlNoteInput.value.trim();
+  const { color } = hlTarget;
   if (color === 'none' && !note) {
     removeHighlight();
     return;
   }
-  const h = {
-    id: topicId,
-    b: Number(node.dataset.b),
-    x: blockText(node).slice(0, 400),
-    c: color,
-    n: note,
-    t: Date.now(),
-  };
-  // key may change if the block index moved; drop the old key
-  const newKey = hlKey(topicId, h.b);
-  if (key !== newKey && state.userData.highlights[key]) {
-    state.userData.highlights[key] = { deleted: true, t: Date.now() };
+  if (hlTarget.mode === 'new') {
+    createHighlightsFromSelection(hlTarget.sel, color, note);
+  } else {
+    const t = Date.now();
+    for (const k of hlTarget.keys) {
+      state.userData.highlights[k] = { ...state.userData.highlights[k], c: color, n: note, t };
+    }
+    repaintTopic(hlTarget.topicId);
+    touchUserData();
   }
-  state.userData.highlights[newKey] = h;
-  paintHighlight(node, h);
-  touchUserData();
   el.hlModal.close();
   hlTarget = null;
   showToast(note ? 'નોંધ સેવ થઈ' : 'હાઇલાઇટ થયું');
@@ -1593,51 +1772,88 @@ function saveHighlight() {
 
 function removeHighlight() {
   if (!hlTarget) return;
-  const { node, key } = hlTarget;
-  if (state.userData.highlights[key]) {
-    state.userData.highlights[key] = { deleted: true, t: Date.now() };
+  if (hlTarget.mode === 'edit') {
+    const t = Date.now();
+    for (const k of hlTarget.keys) state.userData.highlights[k] = { deleted: true, t };
+    repaintTopic(hlTarget.topicId);
     touchUserData();
   }
-  paintHighlight(node, null);
   el.hlModal.close();
   hlTarget = null;
 }
 
-function setupHighlightTaps() {
-  let last = { t: 0, node: null };
-  el.chaptersContainer.addEventListener('click', (e) => {
-    const node = e.target.closest('.article-body [data-b]');
-    if (!node) return;
-    const now = Date.now();
-    if (last.node === node && now - last.t < 400) {
-      last = { t: 0, node: null };
-      openHighlightSheet(node);
-    } else {
-      last = { t: now, node };
+function setupHighlightInteractions() {
+  document.addEventListener('selectionchange', () => {
+    clearTimeout(selToolbarTimer);
+    selToolbarTimer = setTimeout(updateSelectionToolbar, 180);
+  });
+
+  // keep the text selection alive while tapping the toolbar
+  for (const evt of ['pointerdown', 'mousedown', 'touchstart']) {
+    el.selToolbar.addEventListener(evt, (e) => e.preventDefault(), { passive: false });
+  }
+  el.selToolbar.addEventListener('click', (e) => {
+    const btn = e.target.closest('button');
+    if (!btn) return;
+    const sel = getSelectionSegments() || pendingSelection;
+    if (!sel) return;
+    pendingSelection = sel;
+    if (btn.dataset.color) {
+      createHighlightsFromSelection(sel, btn.dataset.color, '');
+    } else if (btn.id === 'selNoteBtn') {
+      openHighlightSheetForSelection();
+    } else if (btn.id === 'selCopyBtn') {
+      navigator.clipboard?.writeText(sel.segments.map((s) => s.q).join('\n')).then(
+        () => showToast('કૉપિ થયું'),
+        () => {}
+      );
+    } else if (btn.id === 'selCloseBtn') {
+      window.getSelection()?.removeAllRanges();
+      el.selToolbar.hidden = true;
     }
+  });
+
+  // tap an existing highlight → edit / note / delete
+  el.chaptersContainer.addEventListener('click', (e) => {
+    if (state.editMode) return;
+    const mark = e.target.closest('mark.hl');
+    if (!mark) return;
+    const sel = window.getSelection();
+    if (sel && !sel.isCollapsed) return;
+    openHighlightSheetForMark(mark);
   });
 }
 
 function maybeShowHighlightHint() {
-  if (localStorage.getItem('katha_hl_hint')) return;
+  if (localStorage.getItem('katha_hl_hint2')) return;
   setTimeout(() => {
-    if (el.readerScroll.hidden || localStorage.getItem('katha_hl_hint')) return;
-    localStorage.setItem('katha_hl_hint', '1');
-    showToast('કોઈ ફકરા પર બે વાર ટૅપ કરી હાઇલાઇટ કે નોંધ ઉમેરો');
+    if (el.readerScroll.hidden || localStorage.getItem('katha_hl_hint2')) return;
+    localStorage.setItem('katha_hl_hint2', '1');
+    showToast('લખાણ પર લાંબુ દબાવી સિલેક્ટ કરો — નીચે હાઇલાઇટ/નોંધનાં બટન આવશે');
   }, 5200);
 }
 
 function getActiveHighlightsGrouped() {
   const groups = new Map();
-  for (const h of Object.values(state.userData.highlights)) {
-    if (h.deleted || !h.id) continue;
+  const seenGroup = new Set();
+  const all = Object.entries(state.userData.highlights).filter(([, h]) => !h.deleted && h.id);
+  for (const [key, h] of all) {
+    let item;
+    if (h.g) {
+      if (seenGroup.has(h.g)) continue;
+      seenGroup.add(h.g);
+      const parts = all.filter(([, x]) => x.g === h.g).map(([, x]) => x).sort((a, b) => a.b - b.b);
+      item = { ...h, b: parts[0].b, text: parts.map((x) => x.q).join(' … '), key };
+    } else {
+      item = { ...h, text: h.q ?? h.x ?? '', key };
+    }
     if (!groups.has(h.id)) groups.set(h.id, []);
-    groups.get(h.id).push(h);
+    groups.get(h.id).push(item);
   }
   const list = [...groups.entries()].map(([id, items]) => ({
     id,
     topic: state.topics.find((t) => t.id === id) || null,
-    items: items.sort((a, b) => a.b - b.b),
+    items: items.sort((a, b) => a.b - b.b || (a.s || 0) - (b.s || 0)),
     latest: Math.max(...items.map((i) => i.t || 0)),
   }));
   list.sort((a, b) => b.latest - a.latest);
@@ -1652,7 +1868,7 @@ function renderNotesList() {
 
   if (total === 0) {
     el.notesList.innerHTML =
-      '<div class="empty-list">હજી કોઈ હાઇલાઇટ નથી.<br />કથા વાંચતી વખતે કોઈ ફકરા પર બે વાર ટૅપ કરો.</div>';
+      '<div class="empty-list">હજી કોઈ હાઇલાઇટ નથી.<br />કથા વાંચતી વખતે લખાણ પર લાંબુ દબાવી સિલેક્ટ કરો.</div>';
   }
 
   for (const g of groups) {
@@ -1669,7 +1885,7 @@ function renderNotesList() {
       item.type = 'button';
       item.className = `notes-item hl-border-${h.c || 'yellow'}`;
       item.disabled = !g.topic;
-      const text = h.x || '';
+      const text = h.text;
       item.innerHTML = `
         <div class="notes-item-text">${escapeHtml(text.length > 220 ? `${text.slice(0, 220)}…` : text)}</div>
         ${h.n ? `<div class="notes-item-note">📝 ${escapeHtml(h.n)}</div>` : ''}
@@ -1712,7 +1928,7 @@ function exportNotesMarkdown() {
     if (g.topic) lines.push(`_${topicLocationLabel(g.topic)}_`);
     lines.push('');
     for (const h of g.items) {
-      lines.push(`> ${(h.x || '').replace(/\n/g, ' ')}`);
+      lines.push(`> ${h.text.replace(/\n/g, ' ')}`);
       if (h.n) lines.push('', `📝 ${h.n}`);
       if (h.c && h.c !== 'none') lines.push('', `_(${colorName[h.c] || h.c})_`);
       lines.push('');
@@ -1725,6 +1941,242 @@ function exportNotesMarkdown() {
   a.download = `katha-notes-${new Date().toISOString().slice(0, 10)}.md`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/* ---------------- Inline editing inside the reader ---------------- */
+let activeEditor = null; // { kind, topicId, a, b, block, wrap, input, original }
+
+function setEditMode(on) {
+  if (!on && activeEditor) commitInlineEditor();
+  state.editMode = on;
+  document.body.classList.toggle('edit-mode', on);
+  el.editTopicBtn.setAttribute('aria-pressed', String(on));
+  el.editTopicBtn.textContent = on ? '✓' : '✎';
+  el.editTopicBtn.title = on ? 'સુધારો પૂરો કરો' : 'આ જ સ્ક્રીનમાં સુધારો કરો';
+  if (on) {
+    closeFindBar();
+    window.getSelection()?.removeAllRanges();
+    el.selToolbar.hidden = true;
+    showToast('સુધારવા માટે કોઈ ફકરા કે શીર્ષક પર ટૅપ કરો');
+  }
+}
+
+function editorIsDirty(ed = activeEditor) {
+  return Boolean(ed) && ed.input.value !== ed.original;
+}
+
+function autoSizeTextarea(t) {
+  t.style.height = 'auto';
+  t.style.height = `${t.scrollHeight + 4}px`;
+}
+
+function buildEditorShell(kind) {
+  const wrap = document.createElement('div');
+  wrap.className = `inline-editor inline-editor-${kind}`;
+  const input = document.createElement(kind === 'title' ? 'input' : 'textarea');
+  input.className = 'inline-editor-input';
+  if (kind === 'title') input.type = 'text';
+  const actions = document.createElement('div');
+  actions.className = 'inline-editor-actions';
+  actions.innerHTML = `
+    <span class="inline-editor-hint">${
+      kind === 'title'
+        ? 'કથાનું શીર્ષક'
+        : '## શીર્ષક • &gt; શ્લોક • &gt;&gt; કીર્તન • - યાદી • **ઘાટું** — ખાલી કરશો તો આ ભાગ નીકળી જશે'
+    }</span>
+    <button type="button" class="btn-secondary btn-sm" data-act="cancel">રદ</button>
+    <button type="button" class="btn-primary btn-sm" data-act="save">સેવ</button>
+  `;
+  wrap.append(input, actions);
+  actions.addEventListener('click', (e) => {
+    const act = e.target.closest('button')?.dataset.act;
+    if (act === 'save') commitInlineEditor();
+    if (act === 'cancel') cancelInlineEditor();
+  });
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') cancelInlineEditor();
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey || kind === 'title')) {
+      e.preventDefault();
+      commitInlineEditor();
+    }
+  });
+  return { wrap, input };
+}
+
+function openInlineEditor(block) {
+  const sectionEl = block.closest('.chapter-block');
+  const topic = state.topics.find((t) => t.id === sectionEl?.dataset.topicId);
+  if (!topic || !block.dataset.src) return;
+  const [a, b] = block.dataset.src.split('-').map(Number);
+  const lines = topic.content.replace(/\r\n/g, '\n').split('\n');
+  const original = lines.slice(a, b + 1).join('\n');
+
+  const { wrap, input } = buildEditorShell('block');
+  input.value = original;
+  block.after(wrap);
+  block.hidden = true;
+  activeEditor = { kind: 'block', topicId: topic.id, a, b, block, wrap, input, original };
+  input.addEventListener('input', () => autoSizeTextarea(input));
+  autoSizeTextarea(input);
+  input.focus({ preventScroll: true });
+}
+
+function openTitleEditor(titleEl) {
+  const sectionEl = titleEl.closest('.chapter-block');
+  const topic = state.topics.find((t) => t.id === sectionEl?.dataset.topicId);
+  if (!topic) return;
+  const { wrap, input } = buildEditorShell('title');
+  input.value = topic.title;
+  titleEl.after(wrap);
+  titleEl.hidden = true;
+  activeEditor = {
+    kind: 'title',
+    topicId: topic.id,
+    block: titleEl,
+    wrap,
+    input,
+    original: topic.title,
+  };
+  input.focus({ preventScroll: true });
+}
+
+function cancelInlineEditor() {
+  const ed = activeEditor;
+  if (!ed) return;
+  activeEditor = null;
+  ed.wrap.remove();
+  ed.block.hidden = false;
+}
+
+function applyTopicEditLocally(topic, changes) {
+  const updated = {
+    ...topic,
+    ...changes,
+    updatedAt: `edit-${Date.now()}`,
+    pendingSync: !topic.isLocalDraft,
+  };
+  const swap = (arr) => arr.map((t) => (t.id === topic.id ? updated : t));
+  state.topics = swap(state.topics);
+  state.filteredTopics = swap(state.filteredTopics);
+  state.readerChapterList = swap(state.readerChapterList);
+  return updated;
+}
+
+async function persistTopicEdit(updated) {
+  await dbPutTopics([updated]);
+  if (!updated.isLocalDraft && navigator.onLine && getStoredAuth()) {
+    try {
+      const idToken = await getValidIdToken();
+      if (idToken) {
+        await patchFirestoreKathaDoc(updated, idToken);
+        updated.pendingSync = false;
+        await dbPutTopics([{ ...updated, pendingSync: false }]);
+        showToast('સુધારો સેવ થયો ✓');
+        return;
+      }
+    } catch (err) {
+      console.warn('Firestore edit sync deferred:', err);
+    }
+  }
+  showToast(updated.isLocalDraft ? 'સુધારો સેવ થયો ✓' : 'સુધારો ઓફલાઇન સેવ થયો — ઓનલાઇન થતાં સિંક થશે');
+}
+
+function rebuildChapter(topic) {
+  const idx = state.loadedChapters.findIndex((c) => c.topic.id === topic.id);
+  if (idx < 0) return null;
+  const old = state.loadedChapters[idx];
+  const block = buildChapterBlock(topic, old.index);
+  old.sectionEl.replaceWith(block.sectionEl);
+  state.loadedChapters[idx] = block;
+  rebuildReaderHeadingsAndToc();
+  return block.sectionEl;
+}
+
+/** Save the open editor. Returns { topicId, b, delta } (delta = change in block count). */
+function commitInlineEditor() {
+  const ed = activeEditor;
+  if (!ed) return null;
+  const topic = state.topics.find((t) => t.id === ed.topicId);
+  if (!topic || !editorIsDirty(ed)) {
+    cancelInlineEditor();
+    return { topicId: ed.topicId, b: Number(ed.block.dataset.b), delta: 0 };
+  }
+
+  let changes;
+  if (ed.kind === 'title') {
+    const v = ed.input.value.trim();
+    if (!v) {
+      showToast('શીર્ષક ખાલી ન રાખી શકાય');
+      return null;
+    }
+    changes = { title: v };
+  } else {
+    const lines = topic.content.replace(/\r\n/g, '\n').split('\n');
+    const text = ed.input.value.replace(/\r\n/g, '\n');
+    const repl = text.trim() === '' ? [] : text.replace(/\n+$/, '').split('\n');
+    const content = [...lines.slice(0, ed.a), ...repl, ...lines.slice(ed.b + 1)]
+      .join('\n')
+      .replace(/\n{3,}/g, '\n\n');
+    if (new TextEncoder().encode(content).length > MAX_DOC_BYTES) {
+      showToast('કથા ખૂબ મોટી થઈ જશે (1MB થી વધુ) — કમ્પ્યુટર પર ફાઇલમાં સુધારો કરો.');
+      return null;
+    }
+    changes = { content };
+  }
+
+  const oldSection = getChapterSection(ed.topicId);
+  const oldCount = oldSection ? oldSection.querySelectorAll('.article-body [data-b]').length : 0;
+  activeEditor = null;
+
+  const updated = applyTopicEditLocally(topic, changes);
+  const newSection = rebuildChapter(updated);
+  if (ed.kind === 'title') renderChapterStrip();
+  persistTopicEdit(updated);
+
+  const newCount = newSection ? newSection.querySelectorAll('.article-body [data-b]').length : 0;
+  return { topicId: ed.topicId, b: Number(ed.block.dataset.b), delta: newCount - oldCount };
+}
+
+function setupInlineEditing() {
+  el.editTopicBtn.addEventListener('click', () => setEditMode(!state.editMode));
+  el.fullEditBtn?.addEventListener('click', () => {
+    closeReaderSettingsMenu();
+    if (activeEditor) commitInlineEditor();
+    openNoteModalForEdit();
+  });
+
+  el.chaptersContainer.addEventListener('click', (e) => {
+    if (!state.editMode || e.target.closest('.inline-editor')) return;
+    let title = e.target.closest('.article-title');
+    let block = e.target.closest('.article-body [data-src]');
+    if (!title && !block) {
+      if (e.target.closest('.txt-plain')) {
+        showToast('આ .txt ફાઇલ છે — ⚙ માં "આખી કથા સુધારો" વાપરો');
+      }
+      return;
+    }
+
+    if (activeEditor) {
+      // Save the current editor first, then re-find the tapped spot in the rebuilt chapter
+      const topicId = block?.closest('.chapter-block')?.dataset.topicId ||
+        title?.closest('.chapter-block')?.dataset.topicId;
+      const tappedB = block ? Number(block.dataset.b) : null;
+      const res = commitInlineEditor();
+      if (!res) return;
+      const sectionEl = getChapterSection(topicId);
+      if (!sectionEl) return;
+      if (title) {
+        title = sectionEl.querySelector('.article-title');
+      } else {
+        const b = res.topicId === topicId && tappedB > res.b ? tappedB + res.delta : tappedB;
+        block = sectionEl.querySelector(`.article-body [data-b="${b}"]`);
+        if (block && !block.dataset.src) block = block.closest('[data-src]');
+      }
+      if (!title && !block) return;
+    }
+    if (title) openTitleEditor(title);
+    else openInlineEditor(block);
+  });
 }
 
 /* ---------------- Find inside the open katha ---------------- */
@@ -2138,6 +2590,7 @@ function setupSwipeNavigation() {
       if (
         e.touches.length !== 1 ||
         !el.tocSheet.hidden ||
+        activeEditor ||
         e.target.closest?.('#readerTopbar')
       ) {
         tracking = false;
@@ -2155,6 +2608,8 @@ function setupSwipeNavigation() {
     (e) => {
       if (!tracking || e.changedTouches.length !== 1) return;
       tracking = false;
+      const sel = window.getSelection();
+      if (sel && !sel.isCollapsed) return; // લખાણ સિલેક્ટ કરતી વખતે પાનું ન બદલાય
       const dx = e.changedTouches[0].clientX - startX;
       const dy = e.changedTouches[0].clientY - startY;
 
@@ -2743,13 +3198,13 @@ async function init() {
   setupSwipeNavigation();
 
   el.newNoteBtn.addEventListener('click', openNoteModalForNew);
-  el.editTopicBtn.addEventListener('click', openNoteModalForEdit);
   el.closeNoteModalBtn.addEventListener('click', () => el.noteModal.close());
   el.noteForm.addEventListener('submit', saveLocalNote);
   el.downloadNoteBtn.addEventListener('click', downloadNoteAsMarkdown);
 
   setupFindBar();
-  setupHighlightTaps();
+  setupHighlightInteractions();
+  setupInlineEditing();
   el.notesBtn.addEventListener('click', openNotesModal);
   el.closeNotesModalBtn.addEventListener('click', () => el.notesModal.close());
   el.notesExportBtn.addEventListener('click', exportNotesMarkdown);
@@ -2818,6 +3273,10 @@ async function init() {
         closeTocSheet();
       } else if (el.noteModal.open) {
         el.noteModal.close();
+      } else if (activeEditor) {
+        cancelInlineEditor();
+      } else if (state.editMode) {
+        setEditMode(false);
       } else if (el.hlModal.open) {
         el.hlModal.close();
       } else if (el.notesModal.open) {

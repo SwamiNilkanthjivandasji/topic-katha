@@ -144,7 +144,7 @@
               🔍
             </button>
 
-            <button class="icon-btn" id="editTopicBtn" title="કથામાં સુધારો કરો" aria-label="સુધારો કરો">
+            <button class="icon-btn" id="editTopicBtn" title="આ જ સ્ક્રીનમાં સુધારો કરો" aria-label="સુધારો કરો" aria-pressed="false">
               ✎
             </button>
 
@@ -168,6 +168,9 @@
                 <button class="settings-menu-item" id="kathaModeBtn" role="menuitemcheckbox" aria-pressed="false">
                   <span>📖 કથા મોડ (સ્ક્રીન ચાલુ)</span>
                   <span class="settings-state" id="kathaModeState">બંધ</span>
+                </button>
+                <button class="settings-menu-item" id="fullEditBtn" role="menuitem">
+                  <span>📝 આખી કથા સુધારો (Markdown)</span>
                 </button>
                 <button class="settings-menu-item" id="readerThemeBtn" role="menuitem">
                   <span>◐ દિવસ / રાત્રિ મોડ</span>
@@ -241,7 +244,18 @@
     </form>
   </dialog>
 
-  <!-- Highlight / Note editor (double-tap a paragraph) -->
+  <!-- Floating toolbar shown when text is selected in the reader -->
+  <div class="sel-toolbar" id="selToolbar" hidden role="toolbar" aria-label="હાઇલાઇટ">
+    <button type="button" class="sel-color hl-swatch-yellow" data-color="yellow" aria-label="પીળો"></button>
+    <button type="button" class="sel-color hl-swatch-green" data-color="green" aria-label="લીલો"></button>
+    <button type="button" class="sel-color hl-swatch-pink" data-color="pink" aria-label="ગુલાબી"></button>
+    <button type="button" class="sel-color hl-swatch-blue" data-color="blue" aria-label="ભૂરો"></button>
+    <button type="button" class="sel-btn" id="selNoteBtn">📝 નોંધ</button>
+    <button type="button" class="sel-btn" id="selCopyBtn">કૉપિ</button>
+    <button type="button" class="sel-btn sel-close" id="selCloseBtn" aria-label="બંધ">✕</button>
+  </div>
+
+  <!-- Highlight / Note editor -->
   <dialog class="modal hl-modal" id="hlModal" aria-labelledby="hlModalTitle">
     <div class="modal-card">
       <div class="modal-header">
