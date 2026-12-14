@@ -37,6 +37,8 @@ const state = {
   lastUserSync: '',
   searchMeta: new Map(),
   editMode: false,
+  recentExpanded: false,
+  activeSince: 0,
 };
 
 const MAX_DOC_BYTES = 950000;
@@ -1157,32 +1159,114 @@ function progressBarHtml(topicId) {
   return `<div class="read-progress" title="${pct}% વાંચ્યું"><span style="width:${pct}%"></span></div>`;
 }
 
+function bookOrder(section, book) {
+  return state.topics
+    .filter((t) => (t.section || 'vishay') === section && getTopicFolderParts(t)[0] === book)
+    .map((t) => ({ t, key: `${getTopicFolderParts(t).join('/')}/${t.title}` }))
+    .sort((a, b) => a.key.localeCompare(b.key, 'gu', { numeric: true }))
+    .map((x) => x.t);
+}
+
+/**
+ * "છેલ્લે વાંચેલું" — one row per book (top folder) or loose katha.
+ * Finished chapter → suggest the next one; finished loose katha → hidden.
+ */
+function getRecentItems() {
+  const groups = new Map();
+  for (const [id, pr] of Object.entries(state.userData.progress)) {
+    if (pr.h) continue;
+    const topic = state.topics.find((t) => t.id === id);
+    if (!topic || (topic.section || 'vishay') !== state.activeSection) continue;
+    const book = getTopicFolderParts(topic)[0] || '';
+    const key = book ? `book:${book}` : `topic:${id}`;
+    const cur = groups.get(key);
+    if (!cur || (pr.t || 0) > (cur.pr.t || 0)) groups.set(key, { key, book, topic, pr });
+  }
+
+  const items = [];
+  for (const g of [...groups.values()].sort((a, b) => (b.pr.t || 0) - (a.pr.t || 0))) {
+    const done = (g.pr.p || 0) >= 0.98;
+    if (!done) {
+      items.push({ ...g, isNext: false });
+    } else if (g.book) {
+      const order = bookOrder(g.topic.section || 'vishay', g.book);
+      const next = order[order.findIndex((t) => t.id === g.topic.id) + 1];
+      if (next) items.push({ ...g, topic: next, pr: state.userData.progress[next.id] || { p: 0 }, isNext: true });
+    }
+  }
+  return items;
+}
+
+function dismissRecent(item) {
+  const t = Date.now();
+  for (const [id, pr] of Object.entries(state.userData.progress)) {
+    const topic = state.topics.find((x) => x.id === id);
+    if (!topic) continue;
+    const book = getTopicFolderParts(topic)[0] || '';
+    const key = book ? `book:${book}` : `topic:${id}`;
+    if (key === item.key) state.userData.progress[id] = { ...pr, h: 1, t };
+  }
+  touchUserData();
+  renderTopicsDirectory();
+}
+
 function renderRecentSection() {
-  const items = Object.entries(state.userData.progress)
-    .sort((a, b) => (b[1].t || 0) - (a[1].t || 0))
-    .map(([id, pr]) => ({ topic: state.topics.find((t) => t.id === id), pr }))
-    .filter((x) => x.topic && (x.topic.section || 'vishay') === state.activeSection)
-    .slice(0, 4);
-  if (items.length === 0) return;
+  const all = getRecentItems();
+  if (all.length === 0) return;
+  const limit = state.recentExpanded ? 8 : 3;
+  const items = all.slice(0, limit);
 
   const wrap = document.createElement('div');
   wrap.className = 'recent-section';
   wrap.innerHTML = '<div class="recent-heading">📖 છેલ્લે વાંચેલું</div>';
-  for (const { topic, pr } of items) {
+
+  for (const item of items) {
+    const { topic, pr, book, isNext } = item;
     const pct = Math.round(Math.min(1, pr.p || 0) * 100);
+    const row = document.createElement('div');
+    row.className = 'recent-row';
+
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'recent-card';
+    const title = book || topic.title;
+    const sub = book
+      ? `${isNext ? '▶ આગળનું: ' : ''}${topic.title}`
+      : topicLocationLabel(topic);
     btn.innerHTML = `
       <div class="recent-card-text">
-        <div class="recent-card-title">${escapeHtml(topic.title)}</div>
-        <div class="recent-card-loc">${escapeHtml(topicLocationLabel(topic))}</div>
+        <div class="recent-card-title">${escapeHtml(title)}</div>
+        <div class="recent-card-loc">${escapeHtml(sub)}</div>
       </div>
-      <div class="recent-card-pct">${pct >= 98 ? '✓' : `${pct}%`}</div>
-      <div class="read-progress"><span style="width:${pct}%"></span></div>
+      <div class="recent-card-pct">${isNext ? 'નવું' : `${pct}%`}</div>
+      <div class="read-progress"><span style="width:${isNext ? 0 : pct}%"></span></div>
     `;
     btn.addEventListener('click', () => openTopicInContext(topic));
-    wrap.appendChild(btn);
+
+    const x = document.createElement('button');
+    x.type = 'button';
+    x.className = 'recent-dismiss';
+    x.title = 'લિસ્ટમાંથી કાઢો';
+    x.setAttribute('aria-label', 'લિસ્ટમાંથી કાઢો');
+    x.textContent = '✕';
+    x.addEventListener('click', () => dismissRecent(item));
+
+    row.append(btn, x);
+    wrap.appendChild(row);
+  }
+
+  if (all.length > 3) {
+    const more = document.createElement('button');
+    more.type = 'button';
+    more.className = 'recent-more';
+    more.textContent = state.recentExpanded
+      ? 'ઓછું બતાવો ▲'
+      : `વધુ બતાવો (${Math.min(all.length, 8) - 3}) ▼`;
+    more.addEventListener('click', () => {
+      state.recentExpanded = !state.recentExpanded;
+      renderTopicsDirectory();
+    });
+    wrap.appendChild(more);
   }
   el.topicsDirectory.appendChild(wrap);
 }
@@ -1373,6 +1457,7 @@ function openTopic(topicId, fromPopState = false, opts = {}) {
   if (!topic) return;
   const wasOnHome = !state.activeTopicId;
   if (activeEditor) commitInlineEditor();
+  if (state.activeTopicId !== topicId) state.activeSince = Date.now();
   state.activeTopicId = topicId;
   if (!opts.query) closeFindBar();
   if (!fromPopState) {
@@ -1471,7 +1556,10 @@ function recordReadingProgress() {
   if (sectionEl.getBoundingClientRect().bottom <= window.innerHeight + 4) p = 1;
   p = Math.round(p * 1000) / 1000;
   const prev = state.userData.progress[id];
-  if (prev && prev.b === v.b && prev.p === p) return;
+  if (prev && prev.b === v.b && prev.p === p && !prev.h) return;
+  // ફક્ત ખોલીને બંધ કરેલી કથા "છેલ્લે વાંચેલું" માં ન આવે:
+  // ઓછામાં ઓછી 20 સેકન્ડ વાંચી હોય અથવા થોડું આગળ વાંચ્યું હોય તો જ નોંધો
+  if (!prev && Date.now() - state.activeSince < 20000 && v.b < 3 && p < 0.98) return;
   state.userData.progress[id] = { b: v.b, p, t: Date.now() };
   touchUserData();
 }
@@ -2876,6 +2964,7 @@ function syncActiveChapterOnScroll() {
   }
   if (currentTopicId && currentTopicId !== state.activeTopicId) {
     state.activeTopicId = currentTopicId;
+    state.activeSince = Date.now();
     updateReaderBookmarkButton(currentTopicId);
     updateChapterStripHighlight(true);
     history.replaceState({ view: 'reader', topicId: currentTopicId }, '', `#${encodeURIComponent(currentTopicId)}`);

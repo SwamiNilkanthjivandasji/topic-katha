@@ -1972,3 +1972,49 @@ body.edit-mode .article-title:hover {
 .toast[hidden] {
   display: none;
 }
+
+/* Recent list: one row per book + dismiss */
+.recent-row {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+}
+.recent-row .recent-card {
+  flex: 1;
+  min-width: 0;
+}
+.recent-card-title,
+.recent-card-loc {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.recent-dismiss {
+  flex-shrink: 0;
+  width: 34px;
+  font: inherit;
+  font-size: 0.85rem;
+  color: var(--ink-muted);
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+.recent-dismiss:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.recent-more {
+  align-self: center;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--accent);
+  background: transparent;
+  border: none;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+.recent-card-text {
+  min-width: 0;
+}
