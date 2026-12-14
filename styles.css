@@ -34,6 +34,15 @@
   --bg-kirtan: #F6ECD8;
   --border-kirtan: #D9A75A;
   --ink-kirtan: #8A4B08;
+  --bg-hasya: #FFF3C9;
+  --border-hasya: #E5B530;
+  --ink-hasya: #7A5300;
+  --bg-research: #DFF2F0;
+  --border-research: #4FA89E;
+  --ink-research: #0F5C54;
+  --bg-kavi: #EFE7F8;
+  --border-kavi: #A487CF;
+  --ink-kavi: #553489;
   --bg-raga: #E6EFF8;
   --border-raga: #9BBCE0;
   --ink-raga: #1D4E89;
@@ -86,6 +95,15 @@ html[data-theme="night-sepia"] {
   --bg-kirtan: #33291A;
   --border-kirtan: #8A642B;
   --ink-kirtan: #F6C177;
+  --bg-hasya: #3A3015;
+  --border-hasya: #9C7A1E;
+  --ink-hasya: #FFD86B;
+  --bg-research: #15302D;
+  --border-research: #3E8A80;
+  --ink-research: #7FE0D3;
+  --bg-kavi: #2C2238;
+  --border-kavi: #7A5FA6;
+  --ink-kavi: #D4BDFF;
   --bg-raga: #1E2B3A;
   --border-raga: #476C94;
   --ink-raga: #7EB6FF;
@@ -2030,3 +2048,40 @@ body.edit-mode .article-title:hover {
   font-size: 0.74rem;
   padding: 3px 9px;
 }
+
+/* ---- Colored callouts: :::હાસ્ય / :::સંશોધન / :::કવિ ---- */
+.article-body .callout {
+  margin: 1.1em 0;
+  padding: 10px 16px 12px;
+  border: 1px solid;
+  border-left-width: 5px;
+  border-radius: 10px;
+  box-shadow: var(--shadow-sm);
+}
+.article-body .callout p { margin: 0.35em 0; }
+.article-body .callout .callout-head {
+  font-weight: 700;
+  font-size: 0.9em;
+  margin-bottom: 4px;
+  letter-spacing: 0.01em;
+}
+.article-body .callout-hasya {
+  background: var(--bg-hasya);
+  border-color: var(--border-hasya);
+  color: var(--ink-hasya);
+}
+.article-body .callout-research {
+  background: var(--bg-research);
+  border-color: var(--border-research);
+  color: var(--ink-research);
+}
+.article-body .callout-kavi {
+  background: var(--bg-kavi);
+  border-color: var(--border-kavi);
+  color: var(--ink-kavi);
+  text-align: center;
+  font-weight: 600;
+}
+.article-body .callout-kavi .callout-head { text-align: left; font-weight: 700; }
+.article-body .callout p,
+.article-body .callout .callout-head { text-indent: 0; }

@@ -38,6 +38,7 @@ const state = {
   searchMeta: new Map(),
   editMode: false,
   recentExpanded: false,
+  nav: null,
   activeSince: 0,
 };
 
@@ -342,6 +343,33 @@ function formatInlineMarkdown(text, highlightNames = true) {
   return out;
 }
 
+const CALLOUT_TYPES = {
+  'હાસ્ય': { cls: 'callout-hasya', icon: '😄', label: 'હાસ્ય' },
+  'સંશોધન': { cls: 'callout-research', icon: '🔬', label: 'આજનું સંશોધન' },
+  'કવિ': { cls: 'callout-kavi', icon: '✍️', label: 'કવિની પંક્તિ' },
+};
+
+function renderCallout(type, title, bodyLines, srcAttr) {
+  const c = CALLOUT_TYPES[type];
+  const paras = [];
+  let cur = [];
+  for (const raw of bodyLines) {
+    if (!raw.trim()) {
+      if (cur.length) paras.push(cur);
+      cur = [];
+    } else {
+      cur.push(raw.trim().replace(/^>\s?/, ''));
+    }
+  }
+  if (cur.length) paras.push(cur);
+  const isPoem = type === 'કવિ';
+  const inner = paras
+    .map((p) => `<p>${p.map((l) => formatInlineMarkdown(l, !isPoem)).join(isPoem ? '<br />' : ' ')}</p>`)
+    .join('');
+  const head = `<div class="callout-head">${c.icon} ${c.label}${title ? ` — ${formatInlineMarkdown(title, false)}` : ''}</div>`;
+  return `<div class="callout ${c.cls}"${srcAttr}>${head}${inner}</div>`;
+}
+
 function renderMarkdown(mdText, idPrefix = 'sec') {
   const lines = mdText.replace(/\r\n/g, '\n').split('\n');
   const html = [];
@@ -408,6 +436,24 @@ function renderMarkdown(mdText, idPrefix = 'sec') {
       flushParagraph();
       closeList();
       closeQuote();
+      continue;
+    }
+
+    // Colored callouts: :::હાસ્ય / :::સંશોધન / :::કવિ [optional title] ... :::
+    const calloutOpen = line.match(/^:::\s*(હાસ્ય|સંશોધન|કવિ)\s*(.*)$/u);
+    if (calloutOpen) {
+      flushParagraph();
+      closeList();
+      closeQuote();
+      const body = [];
+      let j = ln + 1;
+      while (j < lines.length && lines[j].trim() !== ':::') {
+        body.push(lines[j]);
+        j++;
+      }
+      const endLn = Math.min(j, lines.length - 1);
+      html.push(renderCallout(calloutOpen[1], calloutOpen[2].trim(), body, src(ln, endLn)));
+      ln = endLn;
       continue;
     }
 
@@ -1080,26 +1126,141 @@ function restoreHomeNavigation(section, folderPath = []) {
   }
 }
 
-function setActiveSection(section, fromPopState = false) {
-  const prevSection = state.activeSection;
-  applySectionUI(section);
-  state.currentFolderPath = [];
-  applyFilters();
+/* ---------------- History / Back navigation ----------------
+   ક્રમ: હોમ (વિષયવાર, d=0) → શાસ્ત્ર (d=1) → ફોલ્ડર (d+1) → કથા (d+1).
+   દરેક back બરાબર એક પગલું પાછળ જાય. મેનુ/વિષયસૂચિ/શોધ ખુલ્લા હોય તો
+   back પહેલાં તેને બંધ કરે અને history ની entry પાછી મૂકે. */
+const NAV_BASE = { view: 'home', section: 'vishay', folderPath: [], d: 0 };
+let pendingAfterPop = null;
 
-  if (!fromPopState && section !== prevSection) {
-    if (section === 'shastra') {
-      history.pushState(
-        { view: 'home', section: 'shastra', folderPath: [] },
-        '',
-        location.pathname + location.search
-      );
-    } else {
-      history.replaceState(
-        { view: 'home', section: 'vishay', folderPath: [] },
-        '',
-        location.pathname + location.search
-      );
+function navUrl(navState) {
+  return navState.view === 'reader'
+    ? `${location.pathname}${location.search}#${encodeURIComponent(navState.topicId)}`
+    : `${location.pathname}${location.search}`;
+}
+
+function navPush(navState) {
+  state.nav = navState;
+  history.pushState(navState, '', navUrl(navState));
+}
+
+function navReplace(navState) {
+  state.nav = navState;
+  history.replaceState(navState, '', navUrl(navState));
+}
+
+function navDepth() {
+  return state.nav?.d || 0;
+}
+
+function homeNavState() {
+  return {
+    view: 'home',
+    section: state.activeSection,
+    folderPath: [...state.currentFolderPath],
+    d: (state.activeSection === 'shastra' ? 1 : 0) + state.currentFolderPath.length,
+  };
+}
+
+/** Go back to the base (vishay root) entry, then run fn. */
+function goToBaseThen(fn) {
+  const d = navDepth();
+  if (d > 0) {
+    pendingAfterPop = fn;
+    history.go(-d);
+  } else {
+    fn();
+  }
+}
+
+function setActiveSection(section, fromPopState = false) {
+  if (fromPopState) {
+    applySectionUI(section);
+    state.currentFolderPath = [];
+    applyFilters();
+    return;
+  }
+  if (section === state.activeSection && state.currentFolderPath.length === 0) return;
+  goToBaseThen(() => {
+    applySectionUI(section);
+    state.currentFolderPath = [];
+    applyFilters();
+    if (section === 'shastra') navPush({ view: 'home', section: 'shastra', folderPath: [], d: 1 });
+    else navReplace({ ...NAV_BASE });
+  });
+}
+
+/** Something open on top of the page that back should close first? */
+function closeTopOverlay() {
+  if (!el.readerSettingsMenu.hidden) {
+    closeReaderSettingsMenu();
+    return true;
+  }
+  if (!el.tocSheet.hidden && el.tocSheet.classList.contains('open')) {
+    closeTocSheet();
+    return true;
+  }
+  for (const dlg of [el.noteModal, el.hlModal, el.notesModal]) {
+    if (dlg.open) {
+      dlg.close();
+      return true;
     }
+  }
+  if (activeEditor) {
+    cancelInlineEditor();
+    return true;
+  }
+  if (state.editMode) {
+    setEditMode(false);
+    return true;
+  }
+  if (!el.findBar.hidden) {
+    closeFindBar();
+    return true;
+  }
+  if (!el.selToolbar.hidden) {
+    window.getSelection()?.removeAllRanges();
+    el.selToolbar.hidden = true;
+    return true;
+  }
+  return false;
+}
+
+function handlePopState(e) {
+  const target = e.state && typeof e.state === 'object' && e.state.view ? e.state : { ...NAV_BASE };
+
+  if (pendingAfterPop) {
+    const fn = pendingAfterPop;
+    pendingAfterPop = null;
+    state.nav = target;
+    if (state.activeTopicId) showHomeScreen(true);
+    fn();
+    return;
+  }
+
+  // Back while a menu / sheet / find bar is open: close it and keep our place in history
+  if (closeTopOverlay()) {
+    history.pushState(state.nav, '', navUrl(state.nav));
+    return;
+  }
+
+  state.nav = target;
+  if (target.view === 'reader' && state.topics.some((t) => t.id === target.topicId)) {
+    if (target.section) {
+      if (target.section !== state.activeSection) applySectionUI(target.section);
+      state.currentFolderPath = [...(target.folderPath || [])];
+    }
+    openTopic(target.topicId, true);
+    return;
+  }
+
+  if (state.activeTopicId) showHomeScreen(true);
+  const section = target.section === 'shastra' ? 'shastra' : 'vishay';
+  const folderPath = Array.isArray(target.folderPath) ? [...target.folderPath] : [];
+  if (section !== state.activeSection || folderPath.join('/') !== state.currentFolderPath.join('/')) {
+    restoreHomeNavigation(section, folderPath);
+  } else {
+    renderTopicsDirectory();
   }
 }
 
@@ -1371,11 +1532,7 @@ function renderTopicsDirectory() {
     `;
     fCard.addEventListener('click', () => {
       state.currentFolderPath.push(folderName);
-      history.pushState(
-        { view: 'home', section: state.activeSection, folderPath: [...state.currentFolderPath] },
-        '',
-        location.pathname + location.search
-      );
+      navPush({ ...homeNavState(), d: navDepth() + 1 });
       renderTopicsDirectory();
     });
     el.topicsDirectory.appendChild(fCard);
@@ -1414,7 +1571,7 @@ function closeReaderSettingsMenu() {
 }
 
 function showHomeScreen(fromPopState = false) {
-  if (!fromPopState && history.state?.view === 'reader') {
+  if (!fromPopState && state.nav?.view === 'reader') {
     history.back();
     return;
   }
@@ -1427,9 +1584,6 @@ function showHomeScreen(fromPopState = false) {
   state.activeTopicId = null;
   renderTopicsDirectory();
   state.loadedChapters = [];
-  if (!fromPopState && location.hash) {
-    history.replaceState(null, '', location.pathname + location.search);
-  }
   el.homeTopbar.hidden = false;
   el.homeView.hidden = false;
   el.readerScroll.hidden = true;
@@ -1448,11 +1602,14 @@ function openTopic(topicId, fromPopState = false, opts = {}) {
   state.activeTopicId = topicId;
   if (!opts.query) closeFindBar();
   if (!fromPopState) {
-    if (wasOnHome) {
-      history.pushState({ view: 'reader', topicId }, '', `#${encodeURIComponent(topicId)}`);
-    } else {
-      history.replaceState({ view: 'reader', topicId }, '', `#${encodeURIComponent(topicId)}`);
-    }
+    const readerState = {
+      view: 'reader',
+      topicId,
+      section: state.activeSection,
+      folderPath: [...state.currentFolderPath],
+    };
+    if (wasOnHome) navPush({ ...readerState, d: navDepth() + 1 });
+    else navReplace({ ...readerState, d: navDepth() });
   }
 
   el.homeTopbar.hidden = true;
@@ -2961,7 +3118,7 @@ function syncActiveChapterOnScroll() {
     state.activeSince = Date.now();
     updateReaderBookmarkButton(currentTopicId);
     updateChapterStripHighlight(true);
-    history.replaceState({ view: 'reader', topicId: currentTopicId }, '', `#${encodeURIComponent(currentTopicId)}`);
+    if (state.nav?.view === 'reader') navReplace({ ...state.nav, topicId: currentTopicId });
   }
 }
 
@@ -3317,70 +3474,20 @@ async function init() {
   updateConnectionUI();
 
   // Browser / PWA Back button support
-  window.addEventListener('popstate', (e) => {
-    if (!el.readerSettingsMenu.hidden) {
-      closeReaderSettingsMenu();
-      return;
-    }
-    if (!el.tocSheet.hidden) {
-      closeTocSheet();
-      return;
-    }
-    const hashId = decodeURIComponent(location.hash.replace(/^#/, ''));
-    if (hashId && state.topics.some((t) => t.id === hashId)) {
-      openTopic(hashId, true);
-      return;
-    }
-    if (state.activeTopicId) {
-      showHomeScreen(true);
-    }
-    if (!state.activeTopicId) {
-      const targetSection = e.state?.section === 'shastra' ? 'shastra' : 'vishay';
-      const targetFolderPath = Array.isArray(e.state?.folderPath) ? [...e.state.folderPath] : [];
-      if (
-        targetSection !== state.activeSection ||
-        targetFolderPath.join('/') !== state.currentFolderPath.join('/')
-      ) {
-        restoreHomeNavigation(targetSection, targetFolderPath);
-      }
-    }
-  });
+  window.addEventListener('popstate', handlePopState);
 
   // Android Capacitor Hardware Back Button support
   const CapApp = window.Capacitor?.Plugins?.App;
   if (CapApp?.addListener) {
     CapApp.addListener('backButton', () => {
-      if (!el.readerSettingsMenu.hidden) {
-        closeReaderSettingsMenu();
-      } else if (!el.tocSheet.hidden) {
-        closeTocSheet();
-      } else if (el.noteModal.open) {
-        el.noteModal.close();
-      } else if (activeEditor) {
-        cancelInlineEditor();
-      } else if (state.editMode) {
-        setEditMode(false);
-      } else if (el.hlModal.open) {
-        el.hlModal.close();
-      } else if (el.notesModal.open) {
-        el.notesModal.close();
-      } else if (!el.findBar.hidden) {
-        closeFindBar();
+      if (closeTopOverlay()) return;
+      if (navDepth() > 0) {
+        history.back();
       } else if (state.activeTopicId) {
-        showHomeScreen();
-      } else if (state.currentFolderPath.length > 0) {
-        if (history.state?.view === 'home' && (history.state?.folderPath?.length || 0) > 0) {
-          history.back();
-        } else {
-          state.currentFolderPath.pop();
-          renderTopicsDirectory();
-        }
-      } else if (state.activeSection === 'shastra') {
-        if (history.state?.view === 'home' && history.state?.section === 'shastra') {
-          history.back();
-        } else {
-          setActiveSection('vishay', true);
-        }
+        showHomeScreen(true);
+      } else if (state.currentFolderPath.length > 0 || state.activeSection === 'shastra') {
+        setActiveSection('vishay', true);
+        navReplace({ ...NAV_BASE });
       } else {
         CapApp.exitApp();
       }
@@ -3417,7 +3524,9 @@ async function init() {
   }
 
   hideLoginScreen();
+  // Base history entry (vishay home); a reader opened from the URL goes on top of it
   const hashId = decodeURIComponent(location.hash.replace(/^#/, ''));
+  navReplace({ ...NAV_BASE });
   if (hashId && state.topics.some((t) => t.id === hashId)) {
     openTopic(hashId);
   }

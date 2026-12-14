@@ -1,4 +1,4 @@
-const CACHE_NAME = 'katha-shell-v23';
+const CACHE_NAME = 'katha-shell-v25';
 
 const APP_SHELL_ASSETS = [
   './',
