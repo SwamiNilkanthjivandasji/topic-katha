@@ -2137,3 +2137,24 @@ body.edit-mode .article-body .name-place {
 #nameModal .search-result-card {
   box-shadow: none;
 }
+
+/* ---- Optional verses (:::પદ્ય) + "બધી પંક્તિ" toggle ---- */
+.article-body blockquote.verse-extra { display: none; border-style: dashed; opacity: 0.88; }
+html.show-all-verses .article-body blockquote.verse-extra { display: block; }
+.article-body blockquote.verse-extra p { margin: 0.4em 0; }
+.article-body .verse-toggle-wrap { text-align: right; margin: 0 0 0.6em; }
+.article-body .verse-toggle {
+  font: inherit;
+  font-size: 0.85em;
+  font-weight: 700;
+  padding: 4px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  color: var(--accent);
+  cursor: pointer;
+}
+.article-body .verse-toggle .vt-on { display: none; }
+html.show-all-verses .article-body .verse-toggle .vt-on { display: inline; }
+html.show-all-verses .article-body .verse-toggle .vt-off { display: none; }
+html.show-all-verses .article-body .verse-toggle { background: var(--accent-soft); border-color: var(--accent); }

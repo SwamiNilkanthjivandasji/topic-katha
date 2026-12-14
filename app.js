@@ -382,6 +382,7 @@ function renderMarkdown(mdText, idPrefix = 'sec') {
   let inList = null;
   let quoteLines = [];
   let quoteType = 'shastra';
+  let hasVerseExtra = false;
   let paragraphBuffer = [];
   // Source line ranges (for inline editing): data-src="start-end"
   let pStart = 0;
@@ -441,6 +442,35 @@ function renderMarkdown(mdText, idPrefix = 'sec') {
       flushParagraph();
       closeList();
       closeQuote();
+      continue;
+    }
+
+    // Optional verses: :::પદ્ય ... ::: (shown only when "બધી પંક્તિ" is ON)
+    if (/^:::\s*પદ્ય\s*$/u.test(line)) {
+      flushParagraph();
+      closeList();
+      closeQuote();
+      const stanzas = [];
+      let cur = [];
+      let j = ln + 1;
+      while (j < lines.length && lines[j].trim() !== ':::') {
+        const t = lines[j].trim().replace(/^>\s?/, '').trim();
+        if (!t) {
+          if (cur.length) stanzas.push(cur);
+          cur = [];
+        } else {
+          cur.push(t);
+        }
+        j++;
+      }
+      if (cur.length) stanzas.push(cur);
+      const endLn = Math.min(j, lines.length - 1);
+      const inner = stanzas
+        .map((st) => `<p>${st.map((l) => formatInlineMarkdown(l, false)).join('<br />')}</p>`)
+        .join('');
+      html.push(`<blockquote class="verse-extra"${src(ln, endLn)}>${inner}</blockquote>`);
+      hasVerseExtra = true;
+      ln = endLn;
       continue;
     }
 
@@ -554,6 +584,11 @@ function renderMarkdown(mdText, idPrefix = 'sec') {
   closeList();
   closeQuote();
 
+  if (hasVerseExtra) {
+    html.unshift(
+      '<div class="verse-toggle-wrap"><button type="button" class="verse-toggle">📜 બધી પંક્તિ: <span class="vt-on">ચાલુ</span><span class="vt-off">બંધ</span></button></div>'
+    );
+  }
   return { html: html.join('\n'), headings };
 }
 
@@ -3707,3 +3742,21 @@ async function init() {
 }
 
 init();
+
+/* ---------------- "બધી પંક્તિ" toggle (optional verses :::પદ્ય) ---------------- */
+(function setupVerseToggle() {
+  const KEY = 'katha-show-all-verses';
+  try {
+    if (localStorage.getItem(KEY) === '1') document.documentElement.classList.add('show-all-verses');
+  } catch {}
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest('.verse-toggle');
+    if (!btn) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const on = document.documentElement.classList.toggle('show-all-verses');
+    try {
+      localStorage.setItem(KEY, on ? '1' : '0');
+    } catch {}
+  }, true);
+})();
