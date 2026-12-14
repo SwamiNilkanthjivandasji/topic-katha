@@ -2018,3 +2018,15 @@ body.edit-mode .article-title:hover {
 .recent-card-text {
   min-width: 0;
 }
+
+/* Small, quick resume toast */
+.toast.toast-mini {
+  font-size: 0.76rem;
+  padding: 4px 4px 4px 12px;
+  gap: 8px;
+  opacity: 0.92;
+}
+.toast.toast-mini .toast-action {
+  font-size: 0.74rem;
+  padding: 3px 9px;
+}

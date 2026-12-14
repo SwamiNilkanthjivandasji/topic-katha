@@ -216,6 +216,7 @@ let toastTimer = null;
 function showToast(message, action = null) {
   el.toast.textContent = message;
   el.toast.classList.toggle('has-action', Boolean(action));
+  el.toast.classList.toggle('toast-mini', Boolean(action?.mini));
   if (action) {
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -231,7 +232,7 @@ function showToast(message, action = null) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => {
     el.toast.hidden = true;
-  }, action ? 5000 : 2600);
+  }, action?.mini ? 2500 : action ? 4000 : 2600);
 }
 
 /* ---------------- Gujarati Person & Village Name Highlighter ---------------- */
@@ -1213,8 +1214,7 @@ function dismissRecent(item) {
 function renderRecentSection() {
   const all = getRecentItems();
   if (all.length === 0) return;
-  const limit = state.recentExpanded ? 8 : 3;
-  const items = all.slice(0, limit);
+  const items = all.slice(0, 1); // ફક્ત સૌથી છેલ્લે વાંચેલું એક જ
 
   const wrap = document.createElement('div');
   wrap.className = 'recent-section';
@@ -1255,19 +1255,6 @@ function renderRecentSection() {
     wrap.appendChild(row);
   }
 
-  if (all.length > 3) {
-    const more = document.createElement('button');
-    more.type = 'button';
-    more.className = 'recent-more';
-    more.textContent = state.recentExpanded
-      ? 'ઓછું બતાવો ▲'
-      : `વધુ બતાવો (${Math.min(all.length, 8) - 3}) ▼`;
-    more.addEventListener('click', () => {
-      state.recentExpanded = !state.recentExpanded;
-      renderTopicsDirectory();
-    });
-    wrap.appendChild(more);
-  }
   el.topicsDirectory.appendChild(wrap);
 }
 
@@ -1478,17 +1465,23 @@ function openTopic(topicId, fromPopState = false, opts = {}) {
     scrollToBlock(topicId, opts.block, true);
   } else if (opts.query) {
     openFindBar(opts.query, topicId, opts.occurrence || 0);
-  } else if (wasOnHome && !fromPopState) {
-    const pr = state.userData.progress[topicId];
-    if (pr && pr.b > 1 && (pr.p || 0) < 0.98) {
-      scrollToBlock(topicId, pr.b, false);
-      showToast('છેલ્લે વાંચેલી જગ્યાએથી', {
-        label: '↑ શરૂઆતથી',
-        onClick: () => scrollToBlock(topicId, 0, false, true),
-      });
-    }
+  } else if (!fromPopState && !opts.noResume) {
+    resumeInTopic(topicId);
   }
   maybeShowHighlightHint();
+}
+
+/** દરેક કથા/પ્રકરણ જ્યાં છેલ્લે વાંચ્યું હોય ત્યાંથી જ ખૂલે */
+function resumeInTopic(topicId) {
+  const pr = state.userData.progress[topicId];
+  if (!pr || pr.b <= 1 || (pr.p || 0) >= 0.98) return false;
+  scrollToBlock(topicId, pr.b, false);
+  showToast('↺ છેલ્લેથી', {
+    label: 'શરૂઆતથી',
+    onClick: () => scrollToBlock(topicId, 0, false, true),
+    mini: true,
+  });
+  return true;
 }
 
 /* ---------------- Reading Position (resume) ---------------- */
@@ -2582,13 +2575,14 @@ function updateChapterStripHighlight(smooth = true) {
 function navigateToChapter(topicId, targetElementId = null) {
   const loaded = state.loadedChapters.find((ch) => ch.topic.id === topicId);
   if (loaded) {
+    if (!targetElementId && resumeInTopic(topicId)) return;
     const elToScroll = targetElementId ? document.getElementById(targetElementId) : loaded.sectionEl;
     if (elToScroll) {
       elToScroll.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
     return;
   }
-  openTopic(topicId);
+  openTopic(topicId, false, { noResume: Boolean(targetElementId) });
   if (targetElementId) {
     requestAnimationFrame(() => {
       const target = document.getElementById(targetElementId);
