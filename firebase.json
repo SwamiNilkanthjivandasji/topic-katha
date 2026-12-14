@@ -1,4 +1,7 @@
 {
+  "firestore": {
+    "rules": "firestore.rules"
+  },
   "hosting": {
     "public": ".",
     "ignore": [
@@ -10,6 +13,7 @@
       "topics/**",
       "shastra/**",
       "scripts/**",
+      "app_edits/**",
       "README.md"
     ]
   }

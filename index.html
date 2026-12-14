@@ -49,6 +49,10 @@
           ◐
         </button>
 
+        <button class="icon-btn" id="notesBtn" title="મારી હાઇલાઇટ અને નોંધો" aria-label="મારી હાઇલાઇટ અને નોંધો">
+          🖍
+        </button>
+
         <button class="icon-btn" id="newNoteBtn" title="નવી સ્થાનિક નોંધ બનાવો" aria-label="નવી નોંધ">
           ＋
         </button>
@@ -136,6 +140,10 @@
           </div>
 
           <div class="reader-topbar-actions">
+            <button class="icon-btn" id="readerFindBtn" title="આ કથામાં શોધો" aria-label="આ કથામાં શોધો" aria-pressed="false">
+              🔍
+            </button>
+
             <button class="icon-btn" id="editTopicBtn" title="કથામાં સુધારો કરો" aria-label="સુધારો કરો">
               ✎
             </button>
@@ -168,6 +176,14 @@
               </div>
             </div>
           </div>
+        </div>
+
+        <div class="find-bar" id="findBar" hidden>
+          <input type="search" id="findInput" placeholder="આ કથામાં શોધો..." autocomplete="off" aria-label="આ કથામાં શોધો" />
+          <span class="find-count" id="findCount" aria-live="polite"></span>
+          <button class="icon-btn" id="findPrevBtn" aria-label="પાછલું">▲</button>
+          <button class="icon-btn" id="findNextBtn" aria-label="આગળનું">▼</button>
+          <button class="icon-btn" id="findCloseBtn" aria-label="શોધ બંધ કરો">✕</button>
         </div>
 
         <nav class="chapter-strip" id="chapterStrip" hidden aria-label="પ્રકરણોની યાદી"></nav>
@@ -223,6 +239,46 @@
         <button type="submit" class="btn-primary">સેવ કરો</button>
       </div>
     </form>
+  </dialog>
+
+  <!-- Highlight / Note editor (double-tap a paragraph) -->
+  <dialog class="modal hl-modal" id="hlModal" aria-labelledby="hlModalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="hlModalTitle">હાઇલાઇટ / નોંધ</h2>
+        <button type="button" class="icon-btn" id="hlCloseBtn" aria-label="બંધ કરો">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="hl-preview" id="hlPreview"></div>
+        <div class="hl-colors" id="hlColors" role="group" aria-label="રંગ"></div>
+        <label class="field">
+          <span>નોંધ (વૈકલ્પિક)</span>
+          <textarea id="hlNoteInput" rows="3" placeholder="દા.ત. આ પ્રસંગ સત્સંગ સભામાં કહેવો"></textarea>
+        </label>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn-secondary" id="hlRemoveBtn" hidden>કાઢી નાખો</button>
+        <button type="button" class="btn-primary" id="hlSaveBtn">સેવ કરો</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- All highlights & notes -->
+  <dialog class="modal notes-modal" id="notesModal" aria-labelledby="notesModalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <h2 id="notesModalTitle">મારી હાઇલાઇટ અને નોંધો</h2>
+          <span class="toc-sheet-subtitle" id="notesCount"></span>
+        </div>
+        <button type="button" class="icon-btn" id="closeNotesModalBtn" aria-label="બંધ કરો">✕</button>
+      </div>
+      <div class="modal-body notes-body" id="notesList"></div>
+      <div class="modal-footer notes-footer">
+        <span class="notes-sync-status" id="notesSyncStatus"></span>
+        <button type="button" class="btn-secondary" id="notesExportBtn">⬇ .md ડાઉનલોડ</button>
+      </div>
+    </div>
   </dialog>
 
   <!-- Toast Notification -->

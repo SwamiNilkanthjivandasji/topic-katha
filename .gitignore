@@ -3,3 +3,5 @@ docx_input/
 topics/
 shastra/
 firebase-key.json
+app_edits/
+__pycache__/
