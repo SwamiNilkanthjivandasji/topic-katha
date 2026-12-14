@@ -352,6 +352,7 @@ const CALLOUT_TYPES = {
   'હાસ્ય': { cls: 'callout-hasya', icon: '😄', label: 'હાસ્ય' },
   'સંશોધન': { cls: 'callout-research', icon: '🔬', label: 'આજનું સંશોધન' },
   'કવિ': { cls: 'callout-kavi', icon: '✍️', label: 'કવિની પંક્તિ' },
+  'ચરિત્ર': { cls: 'callout-charitra', icon: '🪔', label: 'ભગવાનનું ચરિત્ર' },
 };
 
 function renderCallout(type, title, bodyLines, srcAttr) {
@@ -475,7 +476,7 @@ function renderMarkdown(mdText, idPrefix = 'sec') {
     }
 
     // Colored callouts: :::હાસ્ય / :::સંશોધન / :::કવિ [optional title] ... :::
-    const calloutOpen = line.match(/^:::\s*(હાસ્ય|સંશોધન|કવિ)\s*(.*)$/u);
+    const calloutOpen = line.match(/^:::\s*(હાસ્ય|સંશોધન|કવિ|ચરિત્ર)\s*(.*)$/u);
     if (calloutOpen) {
       flushParagraph();
       closeList();
@@ -584,11 +585,6 @@ function renderMarkdown(mdText, idPrefix = 'sec') {
   closeList();
   closeQuote();
 
-  if (hasVerseExtra) {
-    html.unshift(
-      '<div class="verse-toggle-wrap"><button type="button" class="verse-toggle">📜 બધી પંક્તિ: <span class="vt-on">ચાલુ</span><span class="vt-off">બંધ</span></button></div>'
-    );
-  }
   return { html: html.join('\n'), headings };
 }
 
@@ -3743,20 +3739,36 @@ async function init() {
 
 init();
 
-/* ---------------- "બધી પંક્તિ" toggle (optional verses :::પદ્ય) ---------------- */
+/* ---------------- "બધી પંક્તિ" toggle (optional verses :::પદ્ય) — reader top bar ---------------- */
 (function setupVerseToggle() {
   const KEY = 'katha-show-all-verses';
+  const root = document.documentElement;
+  const btn = () => document.getElementById('verseToggleBtn');
+  const sync = () => {
+    const b = btn();
+    if (!b) return;
+    const on = root.classList.contains('show-all-verses');
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    b.title = on ? 'બધી પંક્તિ: ચાલુ (ફક્ત પસંદ કરેલી બતાવવા દબાવો)' : 'બધી પંક્તિ: બંધ (બધી બતાવવા દબાવો)';
+    b.hidden = !document.querySelector('.article-body .verse-extra');
+  };
   try {
-    if (localStorage.getItem(KEY) === '1') document.documentElement.classList.add('show-all-verses');
+    if (localStorage.getItem(KEY) === '1') root.classList.add('show-all-verses');
   } catch {}
   document.addEventListener('click', (e) => {
-    const btn = e.target.closest('.verse-toggle');
-    if (!btn) return;
+    if (!e.target.closest('#verseToggleBtn')) return;
     e.preventDefault();
-    e.stopPropagation();
-    const on = document.documentElement.classList.toggle('show-all-verses');
+    const on = root.classList.toggle('show-all-verses');
     try {
       localStorage.setItem(KEY, on ? '1' : '0');
     } catch {}
-  }, true);
+    sync();
+  });
+  const start = () => {
+    const target = document.getElementById('readerScroll') || document.body;
+    new MutationObserver(() => sync()).observe(target, { childList: true, subtree: true });
+    sync();
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+  else start();
 })();
