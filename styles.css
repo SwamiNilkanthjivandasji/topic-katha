@@ -2085,3 +2085,55 @@ body.edit-mode .article-title:hover {
 .article-body .callout-kavi .callout-head { text-align: left; font-weight: 700; }
 .article-body .callout p,
 .article-body .callout .callout-head { text-indent: 0; }
+
+/* Quick jump + name tap */
+.jump-section {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+.jump-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: left;
+  font: inherit;
+  color: var(--ink-primary);
+  background: var(--accent-soft);
+  border: 1.5px solid var(--accent);
+  border-radius: var(--radius-md);
+  padding: 9px 12px;
+  cursor: pointer;
+}
+.jump-card-title {
+  font-family: var(--font-katha);
+  font-weight: 700;
+  font-size: 1.05rem;
+}
+.jump-card-loc {
+  font-size: 0.76rem;
+  color: var(--ink-muted);
+}
+.article-body .name-person,
+.article-body .name-place {
+  cursor: pointer;
+}
+body.edit-mode .article-body .name-person,
+body.edit-mode .article-body .name-place {
+  cursor: text;
+}
+.here-badge {
+  font-family: var(--font-ui);
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--accent);
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  padding: 0 6px;
+  vertical-align: middle;
+}
+#nameModal .search-result-card {
+  box-shadow: none;
+}

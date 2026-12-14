@@ -133,6 +133,11 @@ const el = {
   hlCloseBtn: document.getElementById('hlCloseBtn'),
   selToolbar: document.getElementById('selToolbar'),
   fullEditBtn: document.getElementById('fullEditBtn'),
+  nameModal: document.getElementById('nameModal'),
+  nameModalTitle: document.getElementById('nameModalTitle'),
+  nameModalCount: document.getElementById('nameModalCount'),
+  nameList: document.getElementById('nameList'),
+  closeNameModalBtn: document.getElementById('closeNameModalBtn'),
 };
 
 /* ---------------- IndexedDB Helpers ---------------- */
@@ -553,6 +558,12 @@ function renderMarkdown(mdText, idPrefix = 'sec') {
 }
 
 /* ---------------- Firebase Auth & Firestore Sync Engine ---------------- */
+// નબળા નેટમાં વિનંતી કાયમ અટકી ન રહે — 20 સેકન્ડ પછી છોડી દો
+function fetchT(url, opts = {}, ms = 20000) {
+  const signal = typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(ms) : undefined;
+  return fetch(url, signal ? { ...opts, signal } : opts);
+}
+
 function getStoredAuth() {
   try {
     const raw = localStorage.getItem(AUTH_STORAGE_KEY);
@@ -572,7 +583,7 @@ function clearStoredAuth() {
 
 async function signInWithEmailPassword(email, password) {
   const url = `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${FIREBASE_API_KEY}`;
-  const res = await fetch(url, {
+  const res = await fetchT(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ email, password, returnSecureToken: true }),
@@ -612,7 +623,7 @@ async function getValidIdToken() {
     return auth.idToken;
   }
   const url = `https://securetoken.googleapis.com/v1/token?key=${FIREBASE_API_KEY}`;
-  const res = await fetch(url, {
+  const res = await fetchT(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: `grant_type=refresh_token&refresh_token=${encodeURIComponent(auth.refreshToken)}`,
@@ -667,7 +678,7 @@ async function listFirestoreKathaMeta(idToken) {
     params.append('mask.fieldPaths', 'updatedAt');
     if (pageToken) params.set('pageToken', pageToken);
 
-    const res = await fetch(`${base}?${params.toString()}`, {
+    const res = await fetchT(`${base}?${params.toString()}`, {
       headers: { Authorization: `Bearer ${idToken}` },
       cache: 'no-store',
     });
@@ -683,7 +694,7 @@ async function listFirestoreKathaMeta(idToken) {
 }
 
 async function fetchFirestoreKathaDoc(docName, idToken) {
-  const res = await fetch(`https://firestore.googleapis.com/v1/${docName}`, {
+  const res = await fetchT(`https://firestore.googleapis.com/v1/${docName}`, {
     headers: { Authorization: `Bearer ${idToken}` },
     cache: 'no-store',
   });
@@ -696,7 +707,7 @@ async function patchFirestoreKathaDoc(topic, idToken) {
     `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}` +
     `/databases/(default)/documents/kathas/${encodeURIComponent(topic.id)}` +
     `?updateMask.fieldPaths=title&updateMask.fieldPaths=content&updateMask.fieldPaths=updatedAt`;
-  const res = await fetch(url, {
+  const res = await fetchT(url, {
     method: 'PATCH',
     headers: {
       'Content-Type': 'application/json',
@@ -945,7 +956,7 @@ async function syncUserData() {
     if (!idToken || !uid) return;
     const url = userDocUrl(uid);
 
-    const res = await fetch(url, {
+    const res = await fetchT(url, {
       headers: { Authorization: `Bearer ${idToken}` },
       cache: 'no-store',
     });
@@ -966,7 +977,7 @@ async function syncUserData() {
     const mergedStr = stableStringify(merged);
 
     if (mergedStr !== stableStringify(remoteNorm)) {
-      const put = await fetch(url, {
+      const put = await fetchT(url, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
         body: JSON.stringify({
@@ -1094,6 +1105,152 @@ function runSearch(query, candidates) {
   return results.map((r) => r.topic);
 }
 
+/* ---------------- Quick jump: "ગ.પ્ર. 12", "સારંગપુર 5", "પરચો 45" ---------------- */
+const GU_DIGITS = '૦૧૨૩૪૫૬૭૮૯';
+function toAsciiDigits(str) {
+  return str.replace(/[૦-૯]/g, (d) => String(GU_DIGITS.indexOf(d)));
+}
+// Letters only, without matras / virama / anusvara, so "પરચો" ≈ "પરચા", "ગ.પ્ર." ≈ "ગપર"
+function jumpLetters(str) {
+  return toAsciiDigits(str)
+    .replace(/[ઁ-ઃ઼-્]/g, '')
+    .replace(/[^઀-૿a-zA-Z]/g, '')
+    .toLowerCase();
+}
+function firstNumber(str) {
+  const m = toAsciiDigits(str).match(/\d+/);
+  return m ? Number(m[0]) : null;
+}
+
+const jumpCache = new Map(); // id -> { u, num, keys }
+function getJumpInfo(topic) {
+  let c = jumpCache.get(topic.id);
+  if (!c || c.u !== topic.updatedAt || c.title !== topic.title) {
+    const keys = [jumpLetters(topic.title.replace(/\d+|[૦-૯]+/g, ' '))];
+    for (const part of getTopicFolderParts(topic)) keys.push(jumpLetters(part));
+    c = { u: topic.updatedAt, title: topic.title, num: firstNumber(topic.title), keys: keys.filter(Boolean) };
+    jumpCache.set(topic.id, c);
+  }
+  return c;
+}
+
+function findQuickJumps(query) {
+  const num = firstNumber(query);
+  const letters = jumpLetters(query.replace(/\d+|[૦-૯]+/g, ' '));
+  if (num == null || !letters) return [];
+  const hits = [];
+  for (const t of state.topics) {
+    const info = getJumpInfo(t);
+    if (info.num !== num) continue;
+    const titleHit = info.keys[0].startsWith(letters);
+    const folderHit = info.keys.slice(1).some((k) => k.startsWith(letters));
+    if (titleHit || folderHit) hits.push({ topic: t, rank: titleHit ? 0 : 1 });
+  }
+  hits.sort(
+    (a, b) =>
+      a.rank - b.rank ||
+      topicLocationLabel(a.topic).localeCompare(topicLocationLabel(b.topic), 'gu', { numeric: true })
+  );
+  return hits.slice(0, 6).map((h) => h.topic);
+}
+
+function renderQuickJumps(topics) {
+  if (!topics.length) return;
+  const wrap = document.createElement('div');
+  wrap.className = 'jump-section';
+  wrap.innerHTML = '<div class="recent-heading">⚡ સીધા જાઓ</div>';
+  for (const t of topics) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'jump-card';
+    b.innerHTML = `
+      <span class="jump-card-title">${escapeHtml(t.title)}</span>
+      <span class="jump-card-loc">${escapeHtml(topicLocationLabel(t))}</span>
+    `;
+    b.addEventListener('click', () => openTopicInContext(t));
+    wrap.appendChild(b);
+  }
+  el.topicsDirectory.appendChild(wrap);
+}
+
+/* ---------------- Name tap: where else does this person / place appear? ---------------- */
+const NAME_SUFFIXES = ['નાં', 'ને', 'ના', 'નો', 'ની', 'નું', 'થી', 'માં', 'એ', 'ઓ'];
+function baseName(text) {
+  let t = text.replace(/\s+/g, ' ').trim();
+  for (const suf of NAME_SUFFIXES) {
+    if (t.endsWith(suf) && t.length - suf.length >= 2) {
+      t = t.slice(0, -suf.length);
+      break;
+    }
+  }
+  if (/[ેો]$/.test(t) && t.length > 3) t = t.slice(0, -1);
+  return t;
+}
+
+function searchMatches(query, candidates) {
+  const saved = state.searchMeta;
+  const topics = runSearch(query, candidates);
+  const meta = state.searchMeta;
+  state.searchMeta = saved;
+  return topics.map((t) => ({ topic: t, ...meta.get(t.id) }));
+}
+
+function openNameModal(name, kind) {
+  const query = baseName(name);
+  const results = searchMatches(query, state.topics).filter((r) => r.count > 0);
+  const total = results.reduce((s, r) => s + r.count, 0);
+  el.nameModalTitle.textContent = `${kind === 'place' ? '📍' : '👤'} ${query}`;
+  el.nameModalCount.textContent = `${results.length} કથામાં ${total} વખત`;
+  el.nameList.innerHTML = '';
+  if (!results.length) {
+    el.nameList.innerHTML = '<div class="empty-list">બીજે ક્યાંય મળ્યું નથી.</div>';
+  }
+
+  for (const r of results.slice(0, 60)) {
+    const card = document.createElement('div');
+    card.className = 'topic-card search-result-card';
+    const isHere = r.topic.id === state.activeTopicId;
+    card.innerHTML = `
+      <button type="button" class="search-result-head">
+        <div class="topic-card-header">
+          <div class="topic-card-title">${escapeHtml(r.topic.title)}${isHere ? ' <span class="here-badge">આ કથા</span>' : ''}</div>
+        </div>
+        <div class="search-result-meta">
+          <span>${escapeHtml(topicLocationLabel(r.topic))}</span>
+          <span class="match-count">${r.count} વખત</span>
+        </div>
+      </button>
+    `;
+    const go = (occurrence, needle) => {
+      el.nameModal.close();
+      openTopicInContext(r.topic, { query: needle || query, occurrence, push: true });
+    };
+    card.querySelector('.search-result-head').addEventListener('click', () => go(0));
+    for (const sn of makeSnippets(r.topic, r.phrase, r.terms)) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'search-snippet';
+      b.innerHTML = sn.html;
+      b.addEventListener('click', () => go(sn.occurrence, sn.needle));
+      card.appendChild(b);
+    }
+    el.nameList.appendChild(card);
+  }
+  el.nameModal.showModal();
+  el.nameList.scrollTop = 0;
+}
+
+function setupNameTaps() {
+  el.chaptersContainer.addEventListener('click', (e) => {
+    if (state.editMode || e.target.closest('mark.hl')) return;
+    const span = e.target.closest('.name-person, .name-place');
+    if (!span) return;
+    const sel = window.getSelection();
+    if (sel && !sel.isCollapsed) return;
+    openNameModal(span.textContent, span.classList.contains('name-place') ? 'place' : 'person');
+  });
+}
+
 /* ---------------- Rendering Main Screen & Reader ---------------- */
 async function loadTopicsFromDB() {
   const all = await dbGetAllTopics();
@@ -1200,7 +1357,7 @@ function closeTopOverlay() {
     closeTocSheet();
     return true;
   }
-  for (const dlg of [el.noteModal, el.hlModal, el.notesModal]) {
+  for (const dlg of [el.noteModal, el.hlModal, el.notesModal, el.nameModal]) {
     if (dlg.open) {
       dlg.close();
       return true;
@@ -1467,7 +1624,10 @@ function renderTopicsDirectory() {
     el.topicCountLabel.textContent = q
       ? `${state.filteredTopics.length} કથામાં મળ્યું (બંને વિભાગ)`
       : `કુલ ${state.filteredTopics.length} કથા`;
+    const jumps = q ? findQuickJumps(q) : [];
+    renderQuickJumps(jumps);
     if (state.filteredTopics.length === 0) {
+      if (jumps.length) return;
       const empty = document.createElement('div');
       empty.className = 'empty-list';
       empty.textContent = 'કોઈ કથા મળી નથી. શોધ બદલીને જુઓ.';
@@ -1598,6 +1758,7 @@ function openTopic(topicId, fromPopState = false, opts = {}) {
   if (!topic) return;
   const wasOnHome = !state.activeTopicId;
   if (activeEditor) commitInlineEditor();
+  if (!wasOnHome && state.activeTopicId !== topicId) recordReadingProgress();
   if (state.activeTopicId !== topicId) state.activeSince = Date.now();
   state.activeTopicId = topicId;
   if (!opts.query) closeFindBar();
@@ -1608,7 +1769,7 @@ function openTopic(topicId, fromPopState = false, opts = {}) {
       section: state.activeSection,
       folderPath: [...state.currentFolderPath],
     };
-    if (wasOnHome) navPush({ ...readerState, d: navDepth() + 1 });
+    if (wasOnHome || opts.push) navPush({ ...readerState, d: navDepth() + 1 });
     else navReplace({ ...readerState, d: navDepth() });
   }
 
@@ -1622,7 +1783,7 @@ function openTopic(topicId, fromPopState = false, opts = {}) {
     scrollToBlock(topicId, opts.block, true);
   } else if (opts.query) {
     openFindBar(opts.query, topicId, opts.occurrence || 0);
-  } else if (!fromPopState && !opts.noResume) {
+  } else if (!opts.noResume) {
     resumeInTopic(topicId);
   }
   maybeShowHighlightHint();
@@ -3445,6 +3606,17 @@ async function init() {
   setupFindBar();
   setupHighlightInteractions();
   setupInlineEditing();
+  setupNameTaps();
+  el.closeNameModalBtn.addEventListener('click', () => el.nameModal.close());
+  el.searchInput.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    const jumps = findQuickJumps(el.searchInput.value);
+    if (jumps.length) {
+      e.preventDefault();
+      el.searchInput.blur();
+      openTopicInContext(jumps[0]);
+    }
+  });
   el.notesBtn.addEventListener('click', openNotesModal);
   el.closeNotesModalBtn.addEventListener('click', () => el.notesModal.close());
   el.notesExportBtn.addEventListener('click', exportNotesMarkdown);

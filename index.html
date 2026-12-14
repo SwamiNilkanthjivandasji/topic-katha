@@ -99,7 +99,7 @@
             <input
               type="search"
               id="searchInput"
-              placeholder="ટોપિક કે શબ્દ શોધો..."
+              placeholder="શબ્દ શોધો… અથવા ગ.પ્ર. 12"
               autocomplete="off"
               aria-label="ટોપિક શોધો"
             />
@@ -292,6 +292,20 @@
         <span class="notes-sync-status" id="notesSyncStatus"></span>
         <button type="button" class="btn-secondary" id="notesExportBtn">⬇ .md ડાઉનલોડ</button>
       </div>
+    </div>
+  </dialog>
+
+  <!-- Name tap: where else does this person / place appear -->
+  <dialog class="modal notes-modal" id="nameModal" aria-labelledby="nameModalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <h2 id="nameModalTitle"></h2>
+          <span class="toc-sheet-subtitle" id="nameModalCount"></span>
+        </div>
+        <button type="button" class="icon-btn" id="closeNameModalBtn" aria-label="બંધ કરો">✕</button>
+      </div>
+      <div class="modal-body notes-body" id="nameList"></div>
     </div>
   </dialog>
 
