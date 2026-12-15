@@ -46,6 +46,12 @@
   --bg-charitra: #FCE8D8;
   --border-charitra: #E08A3C;
   --ink-charitra: #8A3A0B;
+  --bg-vach: #E4EAFB;
+  --border-vach: #4A68C9;
+  --ink-vach: #1F3175;
+  --bg-drashtant: #E2F4E4;
+  --border-drashtant: #3E9B4F;
+  --ink-drashtant: #1C5A28;
   --bg-raga: #E6EFF8;
   --border-raga: #9BBCE0;
   --ink-raga: #1D4E89;
@@ -110,6 +116,12 @@ html[data-theme="night-sepia"] {
   --bg-charitra: #3A2416;
   --border-charitra: #B0682E;
   --ink-charitra: #FFB47A;
+  --bg-vach: #1B2340;
+  --border-vach: #5D7AD6;
+  --ink-vach: #AFC2FF;
+  --bg-drashtant: #16301C;
+  --border-drashtant: #4CA35E;
+  --ink-drashtant: #A6E3B1;
   --bg-raga: #1E2B3A;
   --border-raga: #476C94;
   --ink-raga: #7EB6FF;
@@ -2158,6 +2170,16 @@ html.show-all-verses .article-body blockquote.verse-extra { display: block; }
   background: var(--bg-charitra);
   border-color: var(--border-charitra);
   color: var(--ink-charitra);
+}
+.article-body .callout-vach {
+  background: var(--bg-vach);
+  border-color: var(--border-vach);
+  color: var(--ink-vach);
+}
+.article-body .callout-drashtant {
+  background: var(--bg-drashtant);
+  border-color: var(--border-drashtant);
+  color: var(--ink-drashtant);
 }
 
 /* Selection bar: placed on the side away from the selection (Chrome's own menu sits next to it) */

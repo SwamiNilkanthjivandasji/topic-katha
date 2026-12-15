@@ -353,6 +353,8 @@ const CALLOUT_TYPES = {
   'સંશોધન': { cls: 'callout-research', icon: '🔬', label: 'આજનું સંશોધન' },
   'કવિ': { cls: 'callout-kavi', icon: '✍️', label: 'કવિની પંક્તિ' },
   'ચરિત્ર': { cls: 'callout-charitra', icon: '🪔', label: 'ભગવાનનું ચરિત્ર' },
+  'વચનામૃત': { cls: 'callout-vach', icon: '📖', label: 'વચનામૃત' },
+  'દૃષ્ટાંત': { cls: 'callout-drashtant', icon: '💡', label: 'દૃષ્ટાંત' },
 };
 
 function renderCallout(type, title, bodyLines, srcAttr) {
@@ -476,7 +478,7 @@ function renderMarkdown(mdText, idPrefix = 'sec') {
     }
 
     // Colored callouts: :::હાસ્ય / :::સંશોધન / :::કવિ [optional title] ... :::
-    const calloutOpen = line.match(/^:::\s*(હાસ્ય|સંશોધન|કવિ|ચરિત્ર)\s*(.*)$/u);
+    const calloutOpen = line.match(/^:::\s*(હાસ્ય|સંશોધન|કવિ|ચરિત્ર|વચનામૃત|દૃષ્ટાંત)\s*(.*)$/u);
     if (calloutOpen) {
       flushParagraph();
       closeList();
