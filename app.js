@@ -1273,7 +1273,7 @@ function openNameModal(name, kind) {
 
 function setupNameTaps() {
   el.chaptersContainer.addEventListener('click', (e) => {
-    if (state.editMode || e.target.closest('mark.hl')) return;
+    if (state.editMode || e.target.closest('mark.hl') || selectionJustCleared()) return;
     const span = e.target.closest('.name-person, .name-place');
     if (!span) return;
     const sel = window.getSelection();
@@ -1408,7 +1408,7 @@ function closeTopOverlay() {
   }
   if (!el.selToolbar.hidden) {
     window.getSelection()?.removeAllRanges();
-    el.selToolbar.hidden = true;
+    hideSelectionToolbar();
     return true;
   }
   return false;
@@ -1770,7 +1770,7 @@ function showHomeScreen(fromPopState = false) {
   closeReaderSettingsMenu();
   closeFindBar();
   if (state.editMode) setEditMode(false);
-  el.selToolbar.hidden = true;
+  hideSelectionToolbar();
   recordReadingProgress();
   state.activeTopicId = null;
   renderTopicsDirectory();
@@ -2091,18 +2091,104 @@ function snapToGraphemes(text, s, e) {
 let pendingSelection = null;
 let selToolbarTimer = null;
 
-function updateSelectionToolbar() {
-  const segs = getSelectionSegments();
-  if (segs) {
-    pendingSelection = segs;
-    el.selToolbar.hidden = false;
-  } else if (!el.hlModal.open) {
-    el.selToolbar.hidden = true;
-    pendingSelection = null;
+/* Chrome નું Copy/Select-all મેનુ હંમેશાં બધાની ઉપર આવે છે અને સિલેક્શનની નજીક દેખાય છે.
+   એટલે આપણી પટ્ટી સિલેક્શનની સામેની બાજુએ મૂકીએ (સિલેક્શન ઉપર → પટ્ટી નીચે, અને ઊલટું).
+   અને સિલેક્શન છૂટી જાય તો પણ પટ્ટી 6 સેકન્ડ રહે, ડેશવાળી રેખાથી પસંદ કરેલું લખાણ દેખાય. */
+const SEL_KEEP_MS = 6000;
+let selKeepTimer = null;
+let pendingMarks = [];
+let lastSelectionAt = 0;
+
+function placeSelectionToolbar(segs) {
+  const sel = window.getSelection();
+  let rect = null;
+  if (sel && sel.rangeCount && !sel.isCollapsed) rect = sel.getRangeAt(0).getBoundingClientRect();
+  if (!rect && pendingMarks.length) {
+    const a = pendingMarks[0].getBoundingClientRect();
+    const b = pendingMarks[pendingMarks.length - 1].getBoundingClientRect();
+    rect = { top: a.top, height: b.bottom - a.top };
+  }
+  if (!rect && segs?.segments?.length) rect = segs.segments[0].block.getBoundingClientRect();
+  const mid = rect ? rect.top + rect.height / 2 : window.innerHeight;
+  const atTop = mid > window.innerHeight * 0.5;
+  el.selToolbar.classList.toggle('at-top', atTop);
+  el.selToolbar.classList.toggle('at-bottom', !atTop);
+  if (atTop) {
+    const tb = document.getElementById('readerTopbar');
+    const top = tb && !el.readerScroll.hidden ? tb.getBoundingClientRect().bottom + 8 : 12;
+    el.selToolbar.style.top = `${Math.max(8, top)}px`;
+  } else {
+    el.selToolbar.style.top = '';
   }
 }
 
+function clearPendingMarks() {
+  const parents = new Set();
+  for (const m of pendingMarks) {
+    const p = m.parentNode;
+    if (!p) continue;
+    while (m.firstChild) p.insertBefore(m.firstChild, m);
+    p.removeChild(m);
+    parents.add(p);
+  }
+  for (const p of parents) p.normalize();
+  pendingMarks = [];
+}
+
+function drawPendingMarks(sel) {
+  clearPendingMarks();
+  for (const seg of sel.segments) {
+    if (!seg.block.isConnected) continue;
+    pendingMarks.push(
+      ...wrapTextRange(seg.block, seg.s, seg.e, () => {
+        const m = document.createElement('mark');
+        m.className = 'hl-pending';
+        return m;
+      })
+    );
+  }
+}
+
+function hideSelectionToolbar() {
+  clearTimeout(selKeepTimer);
+  clearPendingMarks();
+  el.selToolbar.hidden = true;
+  pendingSelection = null;
+  csel.active = false;
+  csel.anchor = null;
+  csel.focus = null;
+  if (selHandles) for (const h of selHandles) h.hidden = true;
+}
+
+function selectionJustCleared() {
+  return Date.now() - lastSelectionAt < 600 || pendingMarks.length > 0;
+}
+
+function updateSelectionToolbar() {
+  if (el.hlModal.open) return;
+  const segs = getSelectionSegments();
+  if (segs) {
+    clearTimeout(selKeepTimer);
+    clearPendingMarks();
+    pendingSelection = segs;
+    lastSelectionAt = Date.now();
+    placeSelectionToolbar(segs);
+    el.selToolbar.hidden = false;
+    return;
+  }
+  if (pendingSelection && !el.selToolbar.hidden) {
+    // Selection was cleared (e.g. a tap to close Chrome's menu) — keep our bar for a moment
+    if (!pendingMarks.length) drawPendingMarks(pendingSelection);
+    clearTimeout(selKeepTimer);
+    selKeepTimer = setTimeout(hideSelectionToolbar, SEL_KEEP_MS);
+    return;
+  }
+  hideSelectionToolbar();
+}
+
 function createHighlightsFromSelection(sel, color, note) {
+  clearTimeout(selKeepTimer);
+  clearPendingMarks();
   const g = sel.segments.length > 1 ? newHlId() : '';
   const t = Date.now();
   sel.segments.forEach((seg, i) => {
@@ -2123,8 +2209,7 @@ function createHighlightsFromSelection(sel, color, note) {
   applyHighlightsToChapter(sel.topicId, sel.sectionEl);
   touchUserData();
   window.getSelection()?.removeAllRanges();
-  el.selToolbar.hidden = true;
-  pendingSelection = null;
+  hideSelectionToolbar();
 }
 
 /* --- highlight / note sheet --- */
@@ -2213,15 +2298,17 @@ function removeHighlight() {
 }
 
 function setupHighlightInteractions() {
-  document.addEventListener('selectionchange', () => {
-    clearTimeout(selToolbarTimer);
-    selToolbarTimer = setTimeout(updateSelectionToolbar, 180);
+  setupCustomSelection();
+  // એપ આખી ઝૂમ ન થાય (અક્ષરનું કદ ⚙ માંથી બદલાય છે)
+  document.addEventListener('wheel', (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
+  document.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && ['+', '-', '=', '0'].includes(e.key)) e.preventDefault();
   });
+  for (const g of ['gesturestart', 'gesturechange']) document.addEventListener(g, (e) => e.preventDefault());
 
   // keep the text selection alive while tapping the toolbar
-  for (const evt of ['pointerdown', 'mousedown', 'touchstart']) {
-    el.selToolbar.addEventListener(evt, (e) => e.preventDefault(), { passive: false });
-  }
+  // (Only mouse: keep focus where it is. On touch, preventDefault would swallow the tap.)
+  el.selToolbar.addEventListener('mousedown', (e) => e.preventDefault());
   el.selToolbar.addEventListener('click', (e) => {
     const btn = e.target.closest('button');
     if (!btn) return;
@@ -2239,7 +2326,7 @@ function setupHighlightInteractions() {
       );
     } else if (btn.id === 'selCloseBtn') {
       window.getSelection()?.removeAllRanges();
-      el.selToolbar.hidden = true;
+      hideSelectionToolbar();
     }
   });
 
@@ -2247,19 +2334,328 @@ function setupHighlightInteractions() {
   el.chaptersContainer.addEventListener('click', (e) => {
     if (state.editMode) return;
     const mark = e.target.closest('mark.hl');
-    if (!mark) return;
+    if (!mark || selectionJustCleared()) return;
     const sel = window.getSelection();
     if (sel && !sel.isCollapsed) return;
     openHighlightSheetForMark(mark);
   });
 }
 
+/* ---------------- Custom text selection (no Chrome copy menu / Touch-to-Search) ----------------
+   કથાના લખાણમાં Chrome નું પોતાનું સિલેક્શન બંધ છે (CSS user-select:none).
+   લાંબુ દબાવો → શબ્દ પસંદ, ખેંચો → વધુ લખાણ, ગોળ હેન્ડલ ખેંચી નાનું-મોટું કરો. */
+const LONG_PRESS_MS = 450;
+const csel = { anchor: null, focus: null, body: null, active: false, dragging: null };
+let selHandles = null;
+
+function blocksOf(body) {
+  return [...body.querySelectorAll('[data-b]')];
+}
+
+function textIndexAtPoint(block, x, y) {
+  const nodes = [];
+  let total = 0;
+  const w = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+  while (w.nextNode()) {
+    nodes.push({ n: w.currentNode, start: total });
+    total += w.currentNode.nodeValue.length;
+  }
+  if (!total) return 0;
+  const r = document.createRange();
+  const rectAt = (i) => {
+    let k = nodes.length - 1;
+    while (k > 0 && nodes[k].start > i) k--;
+    const { n, start } = nodes[k];
+    const o = Math.min(i - start, n.nodeValue.length - 1);
+    r.setStart(n, o);
+    r.setEnd(n, o + 1);
+    return r.getClientRects()[0] || r.getBoundingClientRect();
+  };
+  let lo = 0;
+  let hi = total;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    const rc = rectAt(mid);
+    let before;
+    if (!rc || (rc.width === 0 && rc.height === 0)) before = true;
+    else if (y > rc.bottom) before = true;
+    else if (y < rc.top) before = false;
+    else before = x > rc.left + rc.width / 2;
+    if (before) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+function blockNearPoint(body, x, y) {
+  const hit = document.elementFromPoint(x, y)?.closest?.('[data-b]');
+  if (hit && body.contains(hit)) return hit;
+  const blocks = blocksOf(body);
+  for (const b of blocks) {
+    if (b.getBoundingClientRect().bottom >= y) return b;
+  }
+  return blocks[blocks.length - 1] || null;
+}
+
+function caretAtPoint(body, x, y) {
+  const block = blockNearPoint(body, x, y);
+  if (!block) return null;
+  return { block, off: textIndexAtPoint(block, x, y) };
+}
+
+function wordAt(block, off) {
+  const t = block.textContent;
+  let s = Math.min(off, t.length);
+  let e = s;
+  while (s > 0 && !/\s/.test(t[s - 1])) s--;
+  while (e < t.length && !/\s/.test(t[e])) e++;
+  if (e === s && e < t.length) e++;
+  return { s, e };
+}
+
+function segmentsFromCaret(body, a, f) {
+  const blocks = blocksOf(body);
+  let ia = blocks.indexOf(a.block);
+  let ifo = blocks.indexOf(f.block);
+  if (ia < 0 || ifo < 0) return [];
+  let start = a;
+  let end = f;
+  if (ia > ifo || (ia === ifo && a.off > f.off)) {
+    [start, end] = [f, a];
+    [ia, ifo] = [ifo, ia];
+  }
+  const segs = [];
+  for (let i = ia; i <= ifo; i++) {
+    const block = blocks[i];
+    const t = block.textContent;
+    let s = i === ia ? start.off : 0;
+    let e = i === ifo ? end.off : t.length;
+    ({ s, e } = snapToGraphemes(t, s, e));
+    while (s < e && /\s/.test(t[s])) s++;
+    while (e > s && /\s/.test(t[e - 1])) e--;
+    if (e > s) segs.push({ block, s, e, q: t.slice(s, e) });
+  }
+  return segs;
+}
+
+function ensureSelHandles() {
+  if (selHandles) return selHandles;
+  selHandles = ['start', 'end'].map((which) => {
+    const h = document.createElement('div');
+    h.className = `sel-handle sel-handle-${which}`;
+    h.hidden = true;
+    h.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      h.setPointerCapture(e.pointerId);
+      // dragging "start" handle moves whichever caret is earlier
+      const segs = pendingSelection?.segments;
+      if (!segs?.length) return;
+      const first = segs[0];
+      const last = segs[segs.length - 1];
+      const fixed = which === 'start' ? { block: last.block, off: last.e } : { block: first.block, off: first.s };
+      csel.anchor = fixed;
+      csel.dragging = 'handle';
+    });
+    h.addEventListener('pointermove', (e) => {
+      if (csel.dragging !== 'handle') return;
+      const c = caretAtPoint(csel.body, e.clientX, e.clientY - 28);
+      if (c) {
+        csel.focus = c;
+        scheduleSelectionRedraw();
+      }
+    });
+    const end = () => {
+      if (csel.dragging === 'handle') {
+        lastSelectionAt = Date.now();
+        csel.dragging = null;
+        finishCustomSelection();
+      }
+    };
+    h.addEventListener('pointerup', end);
+    h.addEventListener('pointercancel', end);
+    document.body.appendChild(h);
+    return h;
+  });
+  return selHandles;
+}
+
+function positionSelHandles() {
+  const [hs, he] = ensureSelHandles();
+  if (!pendingMarks.length || el.readerScroll.hidden) {
+    hs.hidden = true;
+    he.hidden = true;
+    return;
+  }
+  const r1 = pendingMarks[0].getClientRects()[0];
+  const lastRects = pendingMarks[pendingMarks.length - 1].getClientRects();
+  const r2 = lastRects[lastRects.length - 1];
+  if (!r1 || !r2) return;
+  hs.style.left = `${r1.left}px`;
+  hs.style.top = `${r1.bottom}px`;
+  he.style.left = `${r2.right}px`;
+  he.style.top = `${r2.bottom}px`;
+  hs.hidden = false;
+  he.hidden = false;
+}
+
+let selRedrawQueued = false;
+function scheduleSelectionRedraw() {
+  if (selRedrawQueued) return;
+  selRedrawQueued = true;
+  requestAnimationFrame(() => {
+    selRedrawQueued = false;
+    if (!csel.anchor || !csel.focus || !csel.body) return;
+    const segments = segmentsFromCaret(csel.body, csel.anchor, csel.focus);
+    if (!segments.length) return;
+    const sectionEl = csel.body.closest('.chapter-block');
+    pendingSelection = { topicId: sectionEl.dataset.topicId, sectionEl, segments };
+    drawPendingMarks(pendingSelection);
+    positionSelHandles();
+  });
+}
+
+function finishCustomSelection() {
+  requestAnimationFrame(() => {
+    if (!pendingSelection) return;
+    lastSelectionAt = Date.now();
+    clearTimeout(selKeepTimer);
+    placeSelectionToolbar(pendingSelection);
+    el.selToolbar.hidden = false;
+    positionSelHandles();
+  });
+}
+
+function startCustomSelection(body, x, y, asWord) {
+  const c = caretAtPoint(body, x, y);
+  if (!c) return false;
+  hideSelectionToolbar();
+  csel.body = body;
+  if (asWord) {
+    const { s, e } = wordAt(c.block, c.off);
+    csel.anchor = { block: c.block, off: s };
+    csel.focus = { block: c.block, off: e };
+  } else {
+    csel.anchor = c;
+    csel.focus = c;
+  }
+  csel.active = true;
+  scheduleSelectionRedraw();
+  return true;
+}
+
+function customSelectionBusy() {
+  return csel.active || Boolean(csel.dragging) || Boolean(pendingSelection);
+}
+
+function setupCustomSelection() {
+  let pressTimer = null;
+  let down = null; // { x, y, type, body }
+
+  // No native long-press menu on the katha text
+  el.chaptersContainer.addEventListener('contextmenu', (e) => {
+    if (e.target.closest('.article-body') && !e.target.closest('.inline-editor')) e.preventDefault();
+  });
+
+  el.chaptersContainer.addEventListener('pointerdown', (e) => {
+    if (state.editMode || e.button > 0) return;
+    const body = e.target.closest('.article-body');
+    if (!body || e.target.closest('.inline-editor')) return;
+    down = { x: e.clientX, y: e.clientY, type: e.pointerType, body, id: e.pointerId };
+    clearTimeout(pressTimer);
+    if (e.pointerType !== 'mouse') {
+      pressTimer = setTimeout(() => {
+        if (!down) return;
+        if (startCustomSelection(down.body, down.x, down.y, true)) {
+          csel.dragging = 'press';
+          navigator.vibrate?.(12);
+        }
+      }, LONG_PRESS_MS);
+    }
+  });
+
+  el.chaptersContainer.addEventListener('pointermove', (e) => {
+    if (!down || e.pointerId !== down.id) return;
+    const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
+    if (!csel.dragging) {
+      if (moved > 10) clearTimeout(pressTimer); // finger is scrolling
+      if (down.type === 'mouse' && moved > 6 && (e.buttons & 1)) {
+        if (startCustomSelection(down.body, down.x, down.y, false)) csel.dragging = 'press';
+      }
+      if (!csel.dragging) return;
+    }
+    if (csel.dragging === 'press') {
+      const c = caretAtPoint(csel.body, e.clientX, e.clientY);
+      if (c) {
+        if (csel.anchor.block === csel.focus.block && csel.dragging === 'press' && down.type !== 'mouse') {
+          // keep the whole first word selected when dragging from a long-press
+          const w = wordAt(csel.anchor.block, csel.anchor.off);
+          const blocks = blocksOf(csel.body);
+          const forward =
+            blocks.indexOf(c.block) > blocks.indexOf(csel.anchor.block) ||
+            (c.block === csel.anchor.block && c.off >= w.s);
+          csel.anchor = { block: csel.anchor.block, off: forward ? w.s : w.e };
+        }
+        csel.focus = c;
+        scheduleSelectionRedraw();
+      }
+    }
+  });
+
+  const endPress = () => {
+    clearTimeout(pressTimer);
+    if (csel.dragging === 'press') {
+      lastSelectionAt = Date.now(); // the click that follows this release must not clear it
+      csel.dragging = null;
+      csel.active = false;
+      finishCustomSelection();
+    }
+    down = null;
+  };
+  el.chaptersContainer.addEventListener('pointerup', endPress);
+  el.chaptersContainer.addEventListener('pointercancel', () => {
+    clearTimeout(pressTimer);
+    if (csel.dragging === 'press') endPress();
+    down = null;
+  });
+
+  // While extending a selection, the page must not scroll
+  el.chaptersContainer.addEventListener(
+    'touchmove',
+    (e) => {
+      if (csel.dragging) e.preventDefault();
+    },
+    { passive: false }
+  );
+
+  // Tap anywhere else clears the selection (and that tap does nothing else)
+  el.chaptersContainer.addEventListener(
+    'click',
+    (e) => {
+      if (Date.now() - lastSelectionAt < 350) {
+        e.stopPropagation();
+        return;
+      }
+      if (pendingSelection && !csel.dragging) {
+        hideSelectionToolbar();
+        lastSelectionAt = Date.now();
+        e.stopPropagation();
+      }
+    },
+    true
+  );
+
+  el.readerScroll.addEventListener('scroll', () => {
+    if (pendingMarks.length) requestAnimationFrame(positionSelHandles);
+  });
+}
+
 function maybeShowHighlightHint() {
-  if (localStorage.getItem('katha_hl_hint2')) return;
+  if (localStorage.getItem('katha_hl_hint3')) return;
   setTimeout(() => {
-    if (el.readerScroll.hidden || localStorage.getItem('katha_hl_hint2')) return;
-    localStorage.setItem('katha_hl_hint2', '1');
-    showToast('લખાણ પર લાંબુ દબાવી સિલેક્ટ કરો — નીચે હાઇલાઇટ/નોંધનાં બટન આવશે');
+    if (el.readerScroll.hidden || localStorage.getItem('katha_hl_hint3')) return;
+    localStorage.setItem('katha_hl_hint3', '1');
+    showToast('શબ્દ પર લાંબુ દબાવો, ખેંચીને વધુ લખાણ પસંદ કરો — પછી રંગ/નોંધ');
   }, 5200);
 }
 
@@ -2386,7 +2782,7 @@ function setEditMode(on) {
   if (on) {
     closeFindBar();
     window.getSelection()?.removeAllRanges();
-    el.selToolbar.hidden = true;
+    hideSelectionToolbar();
     showToast('સુધારવા માટે કોઈ ફકરા કે શીર્ષક પર ટૅપ કરો');
   }
 }
@@ -2944,6 +3340,7 @@ let allowAutoPrepend = false;
 
 function renderArticle(topic, scrollToTop = true) {
   allowAutoPrepend = false;
+  if (pendingSelection || pendingMarks.length) hideSelectionToolbar();
   finder.marks = [];
   finder.idx = -1;
   if (el.findCount) updateFindCount();
@@ -3041,6 +3438,7 @@ function setupSwipeNavigation() {
       tracking = false;
       const sel = window.getSelection();
       if (sel && !sel.isCollapsed) return; // લખાણ સિલેક્ટ કરતી વખતે પાનું ન બદલાય
+      if (customSelectionBusy() || Date.now() - lastSelectionAt < 600) return;
       const dx = e.changedTouches[0].clientX - startX;
       const dy = e.changedTouches[0].clientY - startY;
 

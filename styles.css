@@ -2159,3 +2159,77 @@ html.show-all-verses .article-body blockquote.verse-extra { display: block; }
   border-color: var(--border-charitra);
   color: var(--ink-charitra);
 }
+
+/* Selection bar: placed on the side away from the selection (Chrome's own menu sits next to it) */
+.sel-toolbar.at-top {
+  bottom: auto;
+}
+.sel-toolbar.at-bottom {
+  top: auto;
+}
+.sel-toolbar {
+  padding: 8px 10px;
+  gap: 8px;
+}
+.sel-color {
+  width: 34px;
+  height: 34px;
+}
+.sel-btn {
+  padding: 7px 12px;
+}
+mark.hl-pending {
+  background: rgba(70, 130, 220, 0.30);
+  color: inherit;
+  border-radius: 2px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+/* No pinch-zoom: the app behaves like a normal app (font size is in ⚙) */
+html {
+  touch-action: pan-x pan-y;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+/* Katha text: no Chrome selection / copy menu / Touch-to-Search — we use our own selection */
+.article-body,
+.article-title {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.article-body .inline-editor,
+.article-body .inline-editor * {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+.sel-handle {
+  position: fixed;
+  z-index: 91;
+  width: 26px;
+  height: 26px;
+  margin-left: -13px;
+  margin-top: 2px;
+  border-radius: 50% 50% 50% 50%;
+  background: var(--accent);
+  border: 3px solid var(--bg-surface);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+  touch-action: none;
+  cursor: grab;
+}
+.sel-handle::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: -14px;
+  width: 2px;
+  height: 14px;
+  margin-left: -1px;
+  background: var(--accent);
+}
+.sel-handle[hidden] {
+  display: none;
+}
