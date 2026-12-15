@@ -10,7 +10,7 @@ G, SEL, H, A = spec['GADYA'], spec.get('SEL', set()), spec.get('HEADS', {}), spe
 res = []; seen = set(); intro_done = False; pending_badge = []
 def kadi_no(b):
     if not b.startswith('> ') or b.startswith('> *'): return None
-    m = re.search(r'।।\s*([૦-૯0-9]+)\s*।।\s*\.?\s*$', b)
+    m = re.search(r'।{1,2}\s*([૦-૯0-9]+)\s*।।\s*\.?\s*$', b)
     if m: return int(m.group(1).translate(G2A))
     if re.search(r'।।\s*$', b): return 'END'
     return None
