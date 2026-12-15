@@ -28,7 +28,7 @@ for b in blocks:
     if n is None:
         res.extend(pending_badge); pending_badge = []
         res.append(b); continue
-    if n in seen: print('WARN duplicate kadi', n)
+    while n in seen: n = f'{n}b'
     seen.add(n)
     if n in H: res.append(H[n])
     res.extend(pending_badge); pending_badge = []
