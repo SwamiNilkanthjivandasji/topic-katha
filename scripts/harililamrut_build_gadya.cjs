@@ -56,7 +56,7 @@ function quoteBlocks(markdown) {
         .map(match => match[0]);
 }
 
-const songLabel = /^> (?:પદ\s*-\s*[૦-૯0-9]+|ભક્તિમાતાનો વિલાપ)[ \t]*$/u;
+const songLabel = /^> (?:(?:ઇચ્છારામભાઈનો વિલાપ[ \t]*\r?\n> )?પદ\s*[-–]\s*[૦-૯0-9]+|ભક્તિમાતાનો વિલાપ|રામપ્રતાપભાઈકૃત વિલાપ|(?:પીપલાણાના|જેતપુરના) મહિમાની ગરબી|कलशप्रबंध[ \t]*\r?\n> Image)[ \t]*$/u;
 const originalQuotes = quoteBlocks(source);
 const originalVerses = originalQuotes.filter(block => !songLabel.test(block));
 assert(originalVerses.length, 'No verses found');
@@ -70,7 +70,7 @@ const keyCounts = new Map();
 let previousNumber = '૦';
 for (const [index, block] of blocks.entries()) {
     if (!block.startsWith('> ') || songLabel.test(block)) continue;
-    const printed = block.match(/\s([૦-૯]+)[ \t]*$/u)?.[1];
+    const printed = block.match(/[\s॰]([૦-૯]+)[ \t]*$/u)?.[1];
     if (printed) previousNumber = printed;
     const occurrence = (keyCounts.get(previousNumber) || 0) + 1;
     keyCounts.set(previousNumber, occurrence);
@@ -82,9 +82,11 @@ const headingPositions = new Map();
 for (const [index, block] of blocks.entries()) {
     const number = verseKeys.get(index);
     if (headings.has(number)) {
-        const start = /^>>[^\r\n]+>>$/u.test(blocks[index - 1] || '') ? index - 1 : index;
-        const headingsStart = songLabel.test(blocks[start - 1] || '') ? start - 1 : start;
-        headingPositions.set(headingsStart, '### ' + headings.get(number));
+        let start = index;
+        while (songLabel.test(blocks[start - 1] || '') || /^>>[^\r\n]+>>$/u.test(blocks[start - 1] || '')) {
+            start -= 1;
+        }
+        headingPositions.set(start, '### ' + headings.get(number));
     }
 }
 function addProse(block, index) {
