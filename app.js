@@ -1740,14 +1740,12 @@ function createTopicCard(topic) {
   const card = document.createElement('button');
   card.className = 'topic-card';
   const isStarred = state.bookmarks.has(topic.id);
-  const plainExcerpt = topic.content.replace(/[#>*`\-]/g, '').trim().slice(0, 105);
 
   card.innerHTML = `
     <div class="topic-card-header">
       <div class="topic-card-title">${escapeHtml(topic.title)}</div>
       ${isStarred ? '<span class="topic-card-star" title="બુકમાર્ક">★</span>' : ''}
     </div>
-    <div class="topic-card-excerpt">${escapeHtml(plainExcerpt)}...</div>
     ${progressBarHtml(topic.id)}
   `;
 
@@ -3456,6 +3454,54 @@ function setupSwipeNavigation() {
   );
 }
 
+function setupHomeSectionSwipe() {
+  let startX = 0;
+  let startY = 0;
+  let tracking = false;
+  let suppressClickUntil = 0;
+
+  el.homeView.addEventListener(
+    'click',
+    (e) => {
+      if (Date.now() < suppressClickUntil) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    },
+    true
+  );
+
+  el.homeView.addEventListener(
+    'touchstart',
+    (e) => {
+      if (e.touches.length !== 1 || e.target.closest?.('input, textarea, select')) {
+        tracking = false;
+        return;
+      }
+      startX = e.touches[0].clientX;
+      startY = e.touches[0].clientY;
+      tracking = true;
+    },
+    { passive: true }
+  );
+
+  el.homeView.addEventListener(
+    'touchend',
+    (e) => {
+      if (!tracking || e.changedTouches.length !== 1) return;
+      tracking = false;
+      const dx = e.changedTouches[0].clientX - startX;
+      const dy = e.changedTouches[0].clientY - startY;
+      if (Math.abs(dx) <= 70 || Math.abs(dx) <= Math.abs(dy) * 1.6) return;
+      const target = dx < 0 ? 'shastra' : 'vishay';
+      if (target === state.activeSection) return;
+      suppressClickUntil = Date.now() + 500;
+      setActiveSection(target);
+    },
+    { passive: true }
+  );
+}
+
 /* ---------------- Sidebar Drawer: વિષયસૂચિ ---------------- */
 function renderTocSheetList() {
   const chapters = state.readerChapterList.length > 0
@@ -4028,6 +4074,7 @@ async function init() {
   setupTocSheetSwipeClose();
   el.readerScroll.addEventListener('scroll', handleReaderScroll, { passive: true });
   setupSwipeNavigation();
+  setupHomeSectionSwipe();
 
   el.newNoteBtn.addEventListener('click', openNoteModalForNew);
   el.closeNoteModalBtn.addEventListener('click', () => el.noteModal.close());
