@@ -56,7 +56,6 @@ const el = {
   kathaModeBtn: document.getElementById('kathaModeBtn'),
   themeToggleBtn: document.getElementById('themeToggleBtn'),
   readerThemeBtn: document.getElementById('readerThemeBtn'),
-  newNoteBtn: document.getElementById('newNoteBtn'),
 
   loginView: document.getElementById('loginView'),
   loginForm: document.getElementById('loginForm'),
@@ -71,8 +70,6 @@ const el = {
   searchInput: document.getElementById('searchInput'),
   clearSearchBtn: document.getElementById('clearSearchBtn'),
   bookmarkFilterBtn: document.getElementById('bookmarkFilterBtn'),
-  topicCountLabel: document.getElementById('topicCountLabel'),
-  lastSyncTime: document.getElementById('lastSyncTime'),
   topicsDirectory: document.getElementById('topicsDirectory'),
 
   readerScroll: document.getElementById('readerScroll'),
@@ -855,7 +852,6 @@ async function syncTopics(manual = false) {
       minute: '2-digit',
     });
     await dbSetMeta('lastSync', nowStr);
-    el.lastSyncTime.textContent = `છેલ્લું સિંક: ${nowStr}`;
 
     await loadTopicsFromDB();
     syncUserData();
@@ -1654,9 +1650,6 @@ function renderTopicsDirectory() {
   el.topicsDirectory.innerHTML = '';
 
   if (isFlatSearch) {
-    el.topicCountLabel.textContent = q
-      ? `${state.filteredTopics.length} કથામાં મળ્યું (બંને વિભાગ)`
-      : `કુલ ${state.filteredTopics.length} કથા`;
     const jumps = q ? findQuickJumps(q) : [];
     renderQuickJumps(jumps);
     if (state.filteredTopics.length === 0) {
@@ -1696,10 +1689,6 @@ function renderTopicsDirectory() {
   }
 
   const sortedFolders = [...subFolderCounts.keys()].sort((a, b) => a.localeCompare(b, 'gu', { numeric: true }));
-  el.topicCountLabel.textContent =
-    sortedFolders.length > 0
-      ? `${sortedFolders.length} ફોલ્ડર • ${currentFiles.length} કથા`
-      : `કુલ ${currentFiles.length} કથા`;
 
   if (sortedFolders.length === 0 && currentFiles.length === 0) {
     const empty = document.createElement('div');
@@ -3851,14 +3840,7 @@ async function toggleBookmark(topicId) {
   if (current) renderArticle(current, false);
 }
 
-/* ---------------- Local Note & In-App Edit ---------------- */
-function openNoteModalForNew() {
-  state.editingTopicId = null;
-  el.noteModalTitle.textContent = 'નવી કથા નોંધ (ઓફલાઇન ડ્રાફ્ટ)';
-  el.noteForm.reset();
-  el.noteModal.showModal();
-}
-
+/* ---------------- In-App Edit ---------------- */
 function openNoteModalForEdit() {
   if (!state.activeTopicId) return;
   const topic = state.topics.find((t) => t.id === state.activeTopicId);
@@ -3921,27 +3903,7 @@ async function saveLocalNote(e) {
       }
     }
     showToast('સુધારો ઓફલાઇન સેવ થયો — ઓનલાઇન થતા સિંક થશે!');
-    return;
   }
-
-  const id = `draft-${Date.now()}`;
-  const draft = {
-    id,
-    title,
-    section: state.activeSection,
-    format: '.md',
-    path: '',
-    updatedAt: new Date().toISOString(),
-    content,
-    isLocalDraft: true,
-  };
-
-  await dbPutTopics([draft]);
-  await loadTopicsFromDB();
-  el.noteModal.close();
-  el.noteForm.reset();
-  openTopic(id);
-  showToast('સ્થાનિક નોંધ ઓફલાઇન સેવ થઈ!');
 }
 
 function downloadNoteAsMarkdown() {
@@ -4013,9 +3975,6 @@ async function init() {
 
   await loadUserData();
 
-  const lastSync = await dbGetMeta('lastSync', '');
-  if (lastSync) el.lastSyncTime.textContent = `છેલ્લું સિંક: ${lastSync}`;
-
   el.tabVishay.addEventListener('click', () => setActiveSection('vishay'));
   el.tabShastra.addEventListener('click', () => setActiveSection('shastra'));
 
@@ -4076,7 +4035,6 @@ async function init() {
   setupSwipeNavigation();
   setupHomeSectionSwipe();
 
-  el.newNoteBtn.addEventListener('click', openNoteModalForNew);
   el.closeNoteModalBtn.addEventListener('click', () => el.noteModal.close());
   el.noteForm.addEventListener('submit', saveLocalNote);
   el.downloadNoteBtn.addEventListener('click', downloadNoteAsMarkdown);

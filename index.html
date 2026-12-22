@@ -53,9 +53,6 @@
           🖍
         </button>
 
-        <button class="icon-btn" id="newNoteBtn" title="નવી સ્થાનિક નોંધ બનાવો" aria-label="નવી નોંધ">
-          ＋
-        </button>
       </div>
     </header>
 
@@ -83,23 +80,13 @@
     <!-- Main Screen: All Topics (Alphabetical Order) -->
     <main class="home-view" id="homeView">
       <div class="home-controls">
-        <!-- Two Main Tabs: વિષયવાર કથા & શાસ્ત્ર કથા -->
-        <div class="section-tabs" role="tablist" aria-label="કથા વિભાગ">
-          <button class="section-tab active" id="tabVishay" role="tab" aria-selected="true" data-section="vishay">
-            વિષયવાર કથા
-          </button>
-          <button class="section-tab" id="tabShastra" role="tab" aria-selected="false" data-section="shastra">
-            શાસ્ત્ર કથા
-          </button>
-        </div>
-
         <div class="search-row">
           <div class="search-box">
             <span class="search-icon" aria-hidden="true">🔍</span>
             <input
               type="search"
               id="searchInput"
-              placeholder="શબ્દ શોધો… અથવા ગ.પ્ર. 12"
+              placeholder="શબ્દ શોધો"
               autocomplete="off"
               aria-label="ટોપિક શોધો"
             />
@@ -109,17 +96,23 @@
             ☆ બુકમાર્ક
           </button>
         </div>
-
-        <div class="list-summary-bar">
-          <span id="topicCountLabel">0 ટોપિક</span>
-          <span class="last-sync-text" id="lastSyncTime"></span>
-        </div>
       </div>
 
       <!-- Alphabetical Topics Grid/List -->
       <section class="topics-directory" id="topicsDirectory" aria-label="બધા ટોપિક">
         <!-- Populated dynamically in alphabetical order -->
       </section>
+
+      <nav class="home-bottom-bar" aria-label="કથા વિભાગ">
+        <div class="section-tabs" role="tablist" aria-label="કથા વિભાગ">
+          <button class="section-tab active" id="tabVishay" role="tab" aria-selected="true" data-section="vishay">
+            વિષયવાર કથા
+          </button>
+          <button class="section-tab" id="tabShastra" role="tab" aria-selected="false" data-section="shastra">
+            શાસ્ત્ર કથા
+          </button>
+        </div>
+      </nav>
     </main>
 
     <!-- Reader Screen: Sticky Topbar + Continuous Chapter Reader -->
@@ -218,11 +211,11 @@
     </aside>
   </div>
 
-  <!-- Local Draft / Quick Note Modal -->
+  <!-- કથામાં સુધારો -->
   <dialog class="modal" id="noteModal" aria-labelledby="noteModalTitle">
     <form method="dialog" class="modal-card" id="noteForm">
       <div class="modal-header">
-        <h2 id="noteModalTitle">નવી કથા નોંધ (ઓફલાઇન ડ્રાફ્ટ)</h2>
+        <h2 id="noteModalTitle">કથામાં સુધારો કરો</h2>
         <button type="button" class="icon-btn" id="closeNoteModalBtn" aria-label="બંધ કરો">✕</button>
       </div>
       <div class="modal-body">
@@ -235,7 +228,7 @@
           <textarea id="noteContentInput" rows="10" required placeholder="## મુખ્ય પ્રસંગ&#10;&#10;> શ્લોક કે વચનામૃત...&#10;&#10;- મુદ્દો ૧&#10;- મુદ્દો ૨"></textarea>
         </label>
         <p class="modal-hint">
-          આ નોંધ તમારા બ્રાઉઝર/એપમાં ઓફલાઇન સેવ થશે. તમે તેને <code>.md</code> ફાઇલ તરીકે ડાઉનલોડ કરીને GitHub પર પણ અપલોડ કરી શકો છો.
+          સુધારો એપમાં સેવ થશે અને ઓનલાઇન હોય ત્યારે સિંક થશે. જરૂર હોય તો <code>.md</code> ફાઇલ પણ ડાઉનલોડ કરી શકો છો.
         </p>
       </div>
       <div class="modal-footer">

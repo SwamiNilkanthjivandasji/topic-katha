@@ -660,16 +660,6 @@ textarea {
   font-size: 1.1rem;
 }
 
-.list-summary-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 0.82rem;
-  color: var(--ink-muted);
-  padding: 2px 2px 6px;
-  border-bottom: 1px solid var(--border);
-}
-
 .topics-directory {
   width: 100%;
   max-width: 1680px;
@@ -2288,4 +2278,34 @@ html {
   .topics-directory {
     grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
   }
+}
+
+/* Home section tabs in bottom bar */
+.home-view {
+  padding-bottom: calc(96px + env(safe-area-inset-bottom));
+}
+
+.home-bottom-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 30;
+  padding: 8px clamp(12px, 3vw, 40px) calc(8px + env(safe-area-inset-bottom));
+  background: var(--bg-surface);
+  border-top: 1px solid var(--border);
+  box-shadow: 0 -6px 20px rgba(0, 0, 0, 0.08);
+}
+
+.home-bottom-bar .section-tabs {
+  width: min(960px, 100%);
+  margin: 0 auto;
+}
+
+.home-bottom-bar .section-tab {
+  min-height: 48px;
+}
+
+.toast {
+  bottom: calc(92px + env(safe-area-inset-bottom));
 }
