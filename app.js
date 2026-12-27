@@ -88,6 +88,7 @@ const el = {
   articleEndOrnament: document.getElementById('articleEndOrnament'),
 
   openTocSheetBtn: document.getElementById('openTocSheetBtn'),
+  readerBackBtn: document.getElementById('readerBackBtn'),
 
   tocSheetBackdrop: document.getElementById('tocSheetBackdrop'),
   tocSheet: document.getElementById('tocSheet'),
@@ -4026,6 +4027,9 @@ async function init() {
     if (el.readerSettingsWrap && !el.readerSettingsWrap.contains(e.target)) {
       closeReaderSettingsMenu();
     }
+  });
+  el.readerBackBtn.addEventListener('click', () => {
+    showHomeScreen();
   });
   el.openTocSheetBtn.addEventListener('click', openTocSheet);
   el.closeTocSheetBtn.addEventListener('click', closeTocSheet);
