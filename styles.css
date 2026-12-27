@@ -1029,11 +1029,11 @@ textarea {
   display: none;
 }
 
-html.show-full-prose .article-body:has(> .full-prose) > :not(.full-prose) {
+html:not(.show-verse-prose) .article-body:has(> .full-prose) > :not(.full-prose) {
   display: none;
 }
 
-html.show-full-prose .article-body > .full-prose {
+html:not(.show-verse-prose) .article-body > .full-prose {
   display: block;
 }
 
@@ -2154,7 +2154,14 @@ body.edit-mode .article-body .name-place {
 
 /* ---- Optional verses (:::પદ્ય) + "બધી પંક્તિ" toggle ---- */
 .article-body blockquote.verse-extra { display: none; border-style: dashed; opacity: 0.88; }
-html.show-all-verses .article-body blockquote.verse-extra { display: block; }
+html.show-all-verses .article-body blockquote.verse-extra,
+html.show-verse-prose .article-body:has(> .full-prose) blockquote.verse-extra { display: block; }
+
+#verseToggleBtn.reading-mode-btn {
+  width: auto;
+  padding-inline: 0.5em;
+  white-space: nowrap;
+}
 .article-body blockquote.verse-extra p { margin: 0.4em 0; }
 .verse-toggle-btn[aria-pressed="true"] {
   background: var(--accent-soft);

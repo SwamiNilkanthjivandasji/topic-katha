@@ -3527,7 +3527,7 @@ function renderTocSheetList() {
     const titleId = `ch-${i}-title`;
     const chHeadings =
       chTopic.format === '.txt' ||
-      (document.documentElement.classList.contains('show-full-prose') &&
+      (!document.documentElement.classList.contains('show-verse-prose') &&
         /^:::સંપૂર્ણ ગદ્ય\s*$/m.test(chTopic.content))
         ? []
         : extractMarkdownHeadings(chTopic.content, `ch-${i}-sec`);
@@ -3768,6 +3768,7 @@ function syncActiveChapterOnScroll() {
     state.activeSince = Date.now();
     updateReaderBookmarkButton(currentTopicId);
     updateChapterStripHighlight(true);
+    syncReadingToggle();
     if (state.nav?.view === 'reader') navReplace({ ...state.nav, topicId: currentTopicId });
   }
 }
@@ -4170,57 +4171,48 @@ async function init() {
 
 init();
 
-/* ---------------- "બધી પંક્તિ" toggle (optional verses :::પદ્ય) — reader top bar ---------------- */
-(function setupReadingToggles() {
-  const KEY = 'katha-show-all-verses';
+function syncReadingToggle() {
+  const button = document.getElementById('verseToggleBtn');
+  const chapter = getChapterSection(state.activeTopicId);
+  const hasProse = Boolean(chapter?.querySelector('.article-body > .full-prose'));
   const root = document.documentElement;
-  const btn = () => document.getElementById('verseToggleBtn');
-  const proseBtn = () => document.getElementById('fullProseToggleBtn');
-  const sync = () => {
-    const b = btn();
-    if (!b) return;
-    const on = root.classList.contains('show-all-verses');
-    const proseOn = root.classList.contains('show-full-prose');
-    b.setAttribute('aria-pressed', on ? 'true' : 'false');
-    b.title = on ? 'બધી પંક્તિ: ચાલુ (ફક્ત પસંદ કરેલી બતાવવા દબાવો)' : 'બધી પંક્તિ: બંધ (બધી બતાવવા દબાવો)';
-    b.hidden = !document.querySelector('.article-body .verse-extra');
-    const prose = proseBtn();
-    prose.setAttribute('aria-pressed', String(proseOn));
-    prose.hidden = !document.querySelector('.article-body > .full-prose');
-    if (prose.hidden) {
-      root.classList.remove('show-full-prose');
-      prose.setAttribute('aria-pressed', 'false');
-    }
-  };
+  const on = root.classList.contains(hasProse ? 'show-verse-prose' : 'show-all-verses');
+  const label = hasProse ? (on ? 'ગદ્ય' : 'પદ્ય–ગદ્ય') : '📜';
+  if (button.textContent !== label) button.textContent = label;
+  button.classList.toggle('reading-mode-btn', hasProse);
+  button.setAttribute('aria-pressed', String(on));
+  button.title = hasProse ? label + ' વાંચન ખોલો' : (on ? 'પસંદ કરેલી પંક્તિઓ બતાવો' : 'બધી પંક્તિ બતાવો');
+  button.setAttribute('aria-label', button.title);
+  button.hidden = !hasProse && !chapter?.querySelector('.article-body .verse-extra');
+}
+
+(function setupReadingToggle() {
+  const key = 'katha-show-all-verses';
+  const root = document.documentElement;
   try {
-    if (localStorage.getItem(KEY) === '1') root.classList.add('show-all-verses');
+    if (localStorage.getItem(key) === '1') root.classList.add('show-all-verses');
   } catch {}
-  document.addEventListener('click', (e) => {
-    const proseClick = e.target.closest('#fullProseToggleBtn');
-    if (!proseClick && !e.target.closest('#verseToggleBtn')) return;
-    e.preventDefault();
-    const wasProse = root.classList.contains('show-full-prose');
-    if (proseClick) {
-      if (root.classList.toggle('show-full-prose')) root.classList.remove('show-all-verses');
-    } else {
-      root.classList.remove('show-full-prose');
-      root.classList.toggle('show-all-verses');
-    }
-    const on = root.classList.contains('show-all-verses');
-    try {
-      localStorage.setItem(KEY, on ? '1' : '0');
-    } catch {}
-    sync();
-    if (wasProse !== root.classList.contains('show-full-prose')) {
+
+  document.addEventListener('click', (event) => {
+    const button = event.target.closest('#verseToggleBtn');
+    if (!button) return;
+    if (button.classList.contains('reading-mode-btn')) {
+      root.classList.toggle('show-verse-prose');
       renderTocSheetList();
       scrollToBlock(state.activeTopicId, 0, false, true);
-      if (finder.query && !el.findBar.hidden) runFind(finder.query);
+    } else {
+      const on = root.classList.toggle('show-all-verses');
+      try {
+        localStorage.setItem(key, on ? '1' : '0');
+      } catch {}
     }
+    syncReadingToggle();
+    if (finder.query && !el.findBar.hidden) runFind(finder.query);
   });
+
   const start = () => {
-    const target = document.getElementById('readerScroll') || document.body;
-    new MutationObserver(() => sync()).observe(target, { childList: true, subtree: true });
-    sync();
+    new MutationObserver(syncReadingToggle).observe(el.readerScroll, { childList: true, subtree: true });
+    syncReadingToggle();
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
   else start();
