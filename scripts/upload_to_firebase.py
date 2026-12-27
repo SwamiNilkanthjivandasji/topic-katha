@@ -20,6 +20,7 @@ Usage (from inside `e:\\coding\\topic katha`):
 import getpass
 import hashlib
 import json
+import os
 import re
 import shutil
 import sys
@@ -227,7 +228,7 @@ def collect_all():
 
 
 # ---------------------------------------------------------------- firestore
-def sign_in(email: str, password: str) -> str:
+def sign_in(email: str, password: str) -> dict:
     url = f"https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key={FIREBASE_API_KEY}"
     payload = json.dumps(
         {"email": email, "password": password, "returnSecureToken": True}
@@ -236,8 +237,53 @@ def sign_in(email: str, password: str) -> str:
         url, data=payload, headers={"Content-Type": "application/json"}, method="POST"
     )
     with urllib.request.urlopen(req, timeout=30) as resp:
-        data = json.loads(resp.read().decode("utf-8"))
-        return data["idToken"]
+        return json.load(resp)
+
+
+def prompt_sign_in() -> dict:
+    print("Firebase Email: ", end="", file=sys.stderr, flush=True)
+    email = input().strip()
+    return sign_in(email, getpass.getpass("Firebase Password: "))
+
+
+def refresh_session(refresh_token: str) -> dict:
+    url = f"https://securetoken.googleapis.com/v1/token?key={FIREBASE_API_KEY}"
+    payload = urllib.parse.urlencode(
+        {"grant_type": "refresh_token", "refresh_token": refresh_token}
+    ).encode("ascii")
+    req = urllib.request.Request(
+        url, data=payload,
+        headers={"Content-Type": "application/x-www-form-urlencoded"}, method="POST"
+    )
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        data = json.load(resp)
+    return {
+        "idToken": data["id_token"],
+        "refreshToken": data["refresh_token"],
+        "expiresIn": data["expires_in"],
+    }
+
+
+def session_auth() -> int:
+    """Return tokens on stdout for the PowerShell wrapper to capture."""
+    refresh_token = os.environ.pop("KATHA_UPLOAD_REFRESH_TOKEN", None)
+    try:
+        auth = refresh_session(refresh_token) if refresh_token else prompt_sign_in()
+        print(json.dumps({key: auth[key] for key in ("idToken", "refreshToken", "expiresIn")}))
+        return 0
+    except urllib.error.HTTPError as exc:
+        try:
+            code = json.load(exc).get("error", {}).get("message", "").split(" : ", 1)[0]
+        except (ValueError, AttributeError):
+            code = ""
+        if refresh_token and code in {
+            "TOKEN_EXPIRED", "USER_DISABLED", "USER_NOT_FOUND", "INVALID_REFRESH_TOKEN",
+        }:
+            return 3
+        print(f"Firebase authentication failed (HTTP {exc.code}).", file=sys.stderr)
+    except (OSError, ValueError, KeyError, EOFError):
+        print("Could not complete Firebase authentication.", file=sys.stderr)
+    return 1
 
 
 def doc_url(doc_id: str) -> str:
@@ -426,14 +472,13 @@ def main():
     if not docs:
         return
 
-    email = input("Firebase Email: ").strip()
-    password = getpass.getpass("Firebase Password: ")
-
+    id_token = os.environ.pop("KATHA_UPLOAD_ID_TOKEN", None)
     try:
-        id_token = sign_in(email, password)
+        if not id_token:
+            id_token = prompt_sign_in()["idToken"]
     except urllib.error.HTTPError as e:
-        print("Login failed:", e.read().decode("utf-8", errors="replace"))
-        return
+        print(f"Firebase login failed (HTTP {e.code}).", file=sys.stderr)
+        return 1
 
     print("Checking existing files in Firebase...")
     existing = fetch_existing_docs(id_token)
@@ -514,4 +559,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(session_auth() if sys.argv[1:] == ["--session-auth"] else main())
