@@ -94,7 +94,7 @@ if spec.get('FULL_PROSE'):
     for index, paragraph in enumerate(spec['FULL_PROSE'].strip().split('\n\n'), 1):
         prose.append(paragraph)
         for item in inserts.get(index, ()):
-            prose.append(KTXT[item] if isinstance(item, int) else item.strip())
+            prose.append(KTXT[item] if isinstance(item, int) or item in KTXT else item.strip())
     res.append(':::સંપૂર્ણ ગદ્ય\n' + '\n\n'.join(prose) + '\n:::અંત ગદ્ય')
 open(out, 'w', encoding='utf-8').write('\n\n'.join(res) + '\n')
 print('ok', out, len(seen))

@@ -1363,6 +1363,27 @@ function homeNavState() {
   };
 }
 
+function updateHomeBackBtn() {
+  const show = state.currentFolderPath.length > 0 || state.activeSection === 'shastra';
+  el.homeBackBtn.hidden = !show;
+}
+
+/** Home-screen back: pop one folder level, or shastra root → vishay root. */
+function goHomeBack() {
+  if (state.currentFolderPath.length > 0) {
+    state.currentFolderPath.pop();
+    navReplace({ ...homeNavState() });
+    renderTopicsDirectory();
+    updateHomeBackBtn();
+    return;
+  }
+  if (state.activeSection === 'shastra') {
+    setActiveSection('vishay');
+    return;
+  }
+  // at vishay root: stay
+}
+
 /** Go back to the base (vishay root) entry, then run fn. */
 function goToBaseThen(fn) {
   const d = navDepth();
@@ -4053,6 +4074,9 @@ async function init() {
   });
   el.readerBackBtn.addEventListener('click', () => {
     showHomeScreen();
+  });
+  el.homeBackBtn.addEventListener('click', () => {
+    goHomeBack();
   });
   el.openTocSheetBtn.addEventListener('click', openTocSheet);
   el.closeTocSheetBtn.addEventListener('click', closeTocSheet);
