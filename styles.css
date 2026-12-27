@@ -1025,6 +1025,16 @@ textarea {
   line-height: 1.38;
 }
 
+.article-body .full-prose {
+  margin: 1em 0;
+}
+
+.article-body .full-prose > summary {
+  cursor: pointer;
+  font-weight: 700;
+  padding: 0.35em 0;
+}
+
 .article-body p {
   margin: 0 0 0.6em;
   text-align: left;

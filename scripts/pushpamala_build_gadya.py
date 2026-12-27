@@ -67,7 +67,12 @@ for b in blocks:
     if not b: continue
     n = kadi_no(b)
     if b.startswith('## ') and not intro_done:
-        res.append(b); res.append(spec['INTRO'].strip()); intro_done = True; continue
+        res.append(b)
+        if spec.get('FULL_PROSE'):
+            res.append(':::સંપૂર્ણ ગદ્ય\n' + spec['FULL_PROSE'].strip() + '\n:::')
+        res.append(spec['INTRO'].strip())
+        intro_done = True
+        continue
     if b.startswith('> *'):
         if spec.get('SAR'): res.append(spec['SAR'].strip())
         res.append(b); continue

@@ -447,6 +447,29 @@ function renderMarkdown(mdText, idPrefix = 'sec') {
       continue;
     }
 
+    if (line === ':::સંપૂર્ણ ગદ્ય') {
+      const end = lines.findIndex((candidate, index) => index > ln && candidate.trim() === ':::');
+      if (end !== -1) {
+        flushParagraph();
+        closeList();
+        closeQuote();
+        html.push('<details class="full-prose"><summary>સંપૂર્ણ પુષ્પનું ગદ્ય</summary>');
+        for (let index = ln + 1; index < end; index++) {
+          if (lines[index].trim()) {
+            if (paragraphBuffer.length === 0) pStart = index;
+            pEnd = index;
+            paragraphBuffer.push(lines[index]);
+          } else {
+            flushParagraph();
+          }
+        }
+        flushParagraph();
+        html.push('</details>');
+        ln = end;
+        continue;
+      }
+    }
+
     // Optional verses: :::પદ્ય ... ::: (shown only when "બધી પંક્તિ" is ON)
     if (/^:::\s*પદ્ય\s*$/u.test(line)) {
       flushParagraph();
