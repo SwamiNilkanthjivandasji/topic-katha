@@ -1026,13 +1026,15 @@ textarea {
 }
 
 .article-body .full-prose {
-  margin: 1em 0;
+  display: none;
 }
 
-.article-body .full-prose > summary {
-  cursor: pointer;
-  font-weight: 700;
-  padding: 0.35em 0;
+html.show-full-prose .article-body:has(> .full-prose) > :not(.full-prose) {
+  display: none;
+}
+
+html.show-full-prose .article-body > .full-prose {
+  display: block;
 }
 
 .article-body p {
@@ -2154,7 +2156,7 @@ body.edit-mode .article-body .name-place {
 .article-body blockquote.verse-extra { display: none; border-style: dashed; opacity: 0.88; }
 html.show-all-verses .article-body blockquote.verse-extra { display: block; }
 .article-body blockquote.verse-extra p { margin: 0.4em 0; }
-#verseToggleBtn[aria-pressed="true"] {
+.verse-toggle-btn[aria-pressed="true"] {
   background: var(--accent-soft);
   outline: 2px solid var(--accent);
   outline-offset: -2px;

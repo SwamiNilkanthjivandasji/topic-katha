@@ -68,8 +68,6 @@ for b in blocks:
     n = kadi_no(b)
     if b.startswith('## ') and not intro_done:
         res.append(b)
-        if spec.get('FULL_PROSE'):
-            res.append(':::સંપૂર્ણ ગદ્ય\n' + spec['FULL_PROSE'].strip() + '\n:::')
         res.append(spec['INTRO'].strip())
         intro_done = True
         continue
@@ -90,5 +88,13 @@ for b in blocks:
     if n in G: res.append(G[n].strip())
     else: print('WARN no gadya', n)
     if n in A: res.append(A[n].strip())
+if spec.get('FULL_PROSE'):
+    prose = []
+    inserts = spec.get('FULL_PROSE_INSERTS', {})
+    for index, paragraph in enumerate(spec['FULL_PROSE'].strip().split('\n\n'), 1):
+        prose.append(paragraph)
+        for item in inserts.get(index, ()):
+            prose.append(KTXT[item] if isinstance(item, int) else item.strip())
+    res.append(':::સંપૂર્ણ ગદ્ય\n' + '\n\n'.join(prose) + '\n:::અંત ગદ્ય')
 open(out, 'w', encoding='utf-8').write('\n\n'.join(res) + '\n')
 print('ok', out, len(seen))

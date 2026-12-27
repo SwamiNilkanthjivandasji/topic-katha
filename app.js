@@ -377,7 +377,7 @@ function renderCallout(type, title, bodyLines, srcAttr) {
   return `<div class="callout ${c.cls}"${srcAttr}>${head}${inner}</div>`;
 }
 
-function renderMarkdown(mdText, idPrefix = 'sec') {
+function renderMarkdown(mdText, idPrefix = 'sec', lineOffset = 0) {
   const lines = mdText.replace(/\r\n/g, '\n').split('\n');
   const html = [];
   const headings = [];
@@ -391,7 +391,7 @@ function renderMarkdown(mdText, idPrefix = 'sec') {
   let pEnd = 0;
   let qStart = null;
   let qEnd = 0;
-  const src = (a, b) => ` data-src="${a}-${b}"`;
+  const src = (a, b) => ` data-src="${a + lineOffset}-${b + lineOffset}"`;
 
   const flushParagraph = () => {
     if (paragraphBuffer.length > 0) {
@@ -448,23 +448,13 @@ function renderMarkdown(mdText, idPrefix = 'sec') {
     }
 
     if (line === ':::સંપૂર્ણ ગદ્ય') {
-      const end = lines.findIndex((candidate, index) => index > ln && candidate.trim() === ':::');
+      const end = lines.indexOf(':::અંત ગદ્ય', ln + 1);
       if (end !== -1) {
         flushParagraph();
         closeList();
         closeQuote();
-        html.push('<details class="full-prose"><summary>સંપૂર્ણ પુષ્પનું ગદ્ય</summary>');
-        for (let index = ln + 1; index < end; index++) {
-          if (lines[index].trim()) {
-            if (paragraphBuffer.length === 0) pStart = index;
-            pEnd = index;
-            paragraphBuffer.push(lines[index]);
-          } else {
-            flushParagraph();
-          }
-        }
-        flushParagraph();
-        html.push('</details>');
+        const prose = renderMarkdown(lines.slice(ln + 1, end).join('\n'), `${idPrefix}-prose`, lineOffset + ln + 1);
+        html.push(`<div class="full-prose">${prose.html}</div>`);
         ln = end;
         continue;
       }
@@ -1860,9 +1850,8 @@ function getChapterSection(topicId) {
 function scrollToBlock(topicId, b, flash = false, toChapterTop = false) {
   const sectionEl = getChapterSection(topicId);
   if (!sectionEl) return;
-  const target = toChapterTop
-    ? sectionEl
-    : sectionEl.querySelector(`.article-body [data-b="${b}"]`) || sectionEl;
+  const block = toChapterTop ? null : sectionEl.querySelector(`.article-body [data-b="${b}"]`);
+  const target = block?.getClientRects().length ? block : sectionEl;
   const prevBehavior = el.readerScroll.style.scrollBehavior;
   el.readerScroll.style.scrollBehavior = 'auto';
   el.readerScroll.scrollTop += target.getBoundingClientRect().top - getReaderTopEdge() - 6;
@@ -1874,7 +1863,8 @@ function scrollToBlock(topicId, b, flash = false, toChapterTop = false) {
 }
 
 function findFirstVisibleBlock(sectionEl) {
-  const blocks = sectionEl.querySelectorAll('.article-body [data-b]');
+  const blocks = [...sectionEl.querySelectorAll('.article-body [data-b]')]
+    .filter((block) => block.getClientRects().length);
   if (blocks.length === 0) return null;
   const edge = getReaderTopEdge();
   let lo = 0;
@@ -1889,7 +1879,7 @@ function findFirstVisibleBlock(sectionEl) {
       lo = mid + 1;
     }
   }
-  return { b: Number(blocks[ans].dataset.b), total: blocks.length };
+  return { b: Number(blocks[ans].dataset.b), total: blocks.length, position: ans };
 }
 
 let progressTimer = null;
@@ -1908,14 +1898,14 @@ function recordReadingProgress() {
   if (!sectionEl) return;
   const v = findFirstVisibleBlock(sectionEl);
   if (!v) return;
-  let p = (v.b + 1) / v.total;
+  let p = (v.position + 1) / v.total;
   if (sectionEl.getBoundingClientRect().bottom <= window.innerHeight + 4) p = 1;
   p = Math.round(p * 1000) / 1000;
   const prev = state.userData.progress[id];
   if (prev && prev.b === v.b && prev.p === p && !prev.h) return;
   // ફક્ત ખોલીને બંધ કરેલી કથા "છેલ્લે વાંચેલું" માં ન આવે:
   // ઓછામાં ઓછી 20 સેકન્ડ વાંચી હોય અથવા થોડું આગળ વાંચ્યું હોય તો જ નોંધો
-  if (!prev && Date.now() - state.activeSince < 20000 && v.b < 3 && p < 0.98) return;
+  if (!prev && Date.now() - state.activeSince < 20000 && v.position < 3 && p < 0.98) return;
   state.userData.progress[id] = { b: v.b, p, t: Date.now() };
   touchUserData();
 }
@@ -1931,7 +1921,10 @@ const HL_COLORS = [
 
 function assignBlockIndices(bodyEl) {
   let i = 0;
-  for (const child of bodyEl.children) {
+  const prose = bodyEl.querySelector(':scope > .full-prose');
+  const blocks = [...bodyEl.children].filter((child) => child !== prose);
+  if (prose) blocks.push(...prose.children);
+  for (const child of blocks) {
     if (child.tagName === 'UL' || child.tagName === 'OL') {
       for (const li of child.children) li.dataset.b = String(i++);
     } else {
@@ -3039,7 +3032,10 @@ function markMatches(root, query) {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   const nodes = [];
   while (walker.nextNode()) {
-    if (walker.currentNode.nodeValue.toLowerCase().includes(q)) nodes.push(walker.currentNode);
+    const node = walker.currentNode;
+    if (node.nodeValue.toLowerCase().includes(q) && node.parentElement.getClientRects().length) {
+      nodes.push(node);
+    }
   }
   const marks = [];
   for (const node of nodes) {
@@ -3530,7 +3526,9 @@ function renderTocSheetList() {
     const chTopic = chapters[i];
     const titleId = `ch-${i}-title`;
     const chHeadings =
-      chTopic.format === '.txt'
+      chTopic.format === '.txt' ||
+      (document.documentElement.classList.contains('show-full-prose') &&
+        /^:::સંપૂર્ણ ગદ્ય\s*$/m.test(chTopic.content))
         ? []
         : extractMarkdownHeadings(chTopic.content, `ch-${i}-sec`);
     totalHeadings += chHeadings.length;
@@ -4173,29 +4171,51 @@ async function init() {
 init();
 
 /* ---------------- "બધી પંક્તિ" toggle (optional verses :::પદ્ય) — reader top bar ---------------- */
-(function setupVerseToggle() {
+(function setupReadingToggles() {
   const KEY = 'katha-show-all-verses';
   const root = document.documentElement;
   const btn = () => document.getElementById('verseToggleBtn');
+  const proseBtn = () => document.getElementById('fullProseToggleBtn');
   const sync = () => {
     const b = btn();
     if (!b) return;
     const on = root.classList.contains('show-all-verses');
+    const proseOn = root.classList.contains('show-full-prose');
     b.setAttribute('aria-pressed', on ? 'true' : 'false');
     b.title = on ? 'બધી પંક્તિ: ચાલુ (ફક્ત પસંદ કરેલી બતાવવા દબાવો)' : 'બધી પંક્તિ: બંધ (બધી બતાવવા દબાવો)';
     b.hidden = !document.querySelector('.article-body .verse-extra');
+    const prose = proseBtn();
+    prose.setAttribute('aria-pressed', String(proseOn));
+    prose.hidden = !document.querySelector('.article-body > .full-prose');
+    if (prose.hidden) {
+      root.classList.remove('show-full-prose');
+      prose.setAttribute('aria-pressed', 'false');
+    }
   };
   try {
     if (localStorage.getItem(KEY) === '1') root.classList.add('show-all-verses');
   } catch {}
   document.addEventListener('click', (e) => {
-    if (!e.target.closest('#verseToggleBtn')) return;
+    const proseClick = e.target.closest('#fullProseToggleBtn');
+    if (!proseClick && !e.target.closest('#verseToggleBtn')) return;
     e.preventDefault();
-    const on = root.classList.toggle('show-all-verses');
+    const wasProse = root.classList.contains('show-full-prose');
+    if (proseClick) {
+      if (root.classList.toggle('show-full-prose')) root.classList.remove('show-all-verses');
+    } else {
+      root.classList.remove('show-full-prose');
+      root.classList.toggle('show-all-verses');
+    }
+    const on = root.classList.contains('show-all-verses');
     try {
       localStorage.setItem(KEY, on ? '1' : '0');
     } catch {}
     sync();
+    if (wasProse !== root.classList.contains('show-full-prose')) {
+      renderTocSheetList();
+      scrollToBlock(state.activeTopicId, 0, false, true);
+      if (finder.query && !el.findBar.hidden) runFind(finder.query);
+    }
   });
   const start = () => {
     const target = document.getElementById('readerScroll') || document.body;
