@@ -89,6 +89,7 @@ const el = {
 
   openTocSheetBtn: document.getElementById('openTocSheetBtn'),
   readerBackBtn: document.getElementById('readerBackBtn'),
+  homeBackBtn: document.getElementById('homeBackBtn'),
 
   tocSheetBackdrop: document.getElementById('tocSheetBackdrop'),
   tocSheet: document.getElementById('tocSheet'),
