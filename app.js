@@ -65,6 +65,7 @@ const el = {
   loginSubmitBtn: document.getElementById('loginSubmitBtn'),
 
   homeView: document.getElementById('homeView'),
+  homeControls: document.querySelector('.home-controls'),
   tabVishay: document.getElementById('tabVishay'),
   tabShastra: document.getElementById('tabShastra'),
   searchInput: document.getElementById('searchInput'),
@@ -1415,20 +1416,29 @@ function goToBaseThen(fn) {
   }
 }
 
-function setActiveSection(section, fromPopState = false) {
+let homeSectionTransitioning = false;
+let animateHomeSectionSwitch = null;
+
+function setActiveSection(section, fromPopState = false, onApplied = null, fromSwipe = false) {
+  if (homeSectionTransitioning && !fromSwipe && !fromPopState) return;
   if (fromPopState) {
     applySectionUI(section);
     state.currentFolderPath = [];
     applyFilters();
+    onApplied?.();
     return;
   }
-  if (section === state.activeSection && state.currentFolderPath.length === 0) return;
+  if (section === state.activeSection && state.currentFolderPath.length === 0) {
+    onApplied?.();
+    return;
+  }
   goToBaseThen(() => {
     applySectionUI(section);
     state.currentFolderPath = [];
     applyFilters();
     if (section === 'shastra') navPush({ view: 'home', section: 'shastra', folderPath: [], d: 1 });
     else navReplace({ ...NAV_BASE });
+    onApplied?.();
   });
 }
 
@@ -3500,10 +3510,124 @@ function setupSwipeNavigation() {
 }
 
 function setupHomeSectionSwipe() {
+  const surfaces = [el.homeControls, el.topicsDirectory].filter(Boolean);
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   let startX = 0;
   let startY = 0;
+  let lastX = 0;
+  let lastTime = 0;
+  let velocity = 0;
+  let currentDx = 0;
   let tracking = false;
+  let mode = null; // null | 'horizontal' | 'vertical'
   let suppressClickUntil = 0;
+  let surfaceAnimationId = 0;
+
+  // સ્વાઇપ ફક્ત મેઇન ટેબ પર જ: કોઈ બુક/ફોલ્ડરની અંદર હોઈએ, શોધ ચાલુ હોય
+  // કે બુકમાર્ક ફિલ્ટર હોય ત્યારે સાઇડ સ્વાઇપથી વિભાગ બદલાતો નથી.
+  const isMainTab = () =>
+    !el.homeView.hidden &&
+    state.currentFolderPath.length === 0 &&
+    !state.searchQuery.trim() &&
+    !state.onlyBookmarks &&
+    !state.editMode;
+  const targetForDx = (dx) => (dx < 0 ? 'shastra' : 'vishay');
+  const canSwitch = (dx) => dx !== 0 && targetForDx(dx) !== state.activeSection;
+  const viewWidth = () => Math.max(el.homeView.clientWidth || 0, window.innerWidth || 0, 320);
+
+  const setSurfaceTransform = (x, opacity = 1) => {
+    for (const surface of surfaces) {
+      surface.style.transform = x ? `translate3d(${x}px, 0, 0)` : '';
+      surface.style.opacity = opacity < 1 ? String(opacity) : '';
+    }
+  };
+
+  const clearSurfaceStyles = () => {
+    for (const surface of surfaces) {
+      surface.style.transition = '';
+      surface.style.transform = '';
+      surface.style.opacity = '';
+    }
+    el.homeView.classList.remove('section-swipe-active');
+  };
+
+  const animateSurfaces = (x, opacity, duration, done) => {
+    const animationId = ++surfaceAnimationId;
+    if (reducedMotion.matches || duration <= 0) {
+      setSurfaceTransform(x, opacity);
+      done?.();
+      return;
+    }
+    let finished = false;
+    const finish = () => {
+      if (finished || animationId !== surfaceAnimationId) return;
+      finished = true;
+      el.topicsDirectory.removeEventListener('transitionend', onTransitionEnd);
+      done?.();
+    };
+    const onTransitionEnd = (event) => {
+      if (event.target === el.topicsDirectory && event.propertyName === 'transform') finish();
+    };
+    for (const surface of surfaces) {
+      surface.style.transition =
+        `transform ${duration}ms cubic-bezier(0.22, 1, 0.36, 1), opacity ${duration}ms ease-out`;
+    }
+    el.topicsDirectory.addEventListener('transitionend', onTransitionEnd);
+    requestAnimationFrame(() => {
+      if (animationId === surfaceAnimationId) setSurfaceTransform(x, opacity);
+    });
+    setTimeout(finish, duration + 90);
+  };
+
+  const springBack = () => {
+    if (reducedMotion.matches) clearSurfaceStyles();
+    else animateSurfaces(0, 1, 280, clearSurfaceStyles);
+  };
+
+  const resetSurfaceIfNeeded = () => {
+    if (el.homeView.classList.contains('section-swipe-active')) springBack();
+  };
+
+  const switchToSection = (target, direction) => {
+    if (homeSectionTransitioning || target === state.activeSection || !isMainTab()) return false;
+    const width = viewWidth();
+    homeSectionTransitioning = true;
+    suppressClickUntil = Date.now() + 900;
+    el.homeView.classList.add('section-swipe-active');
+
+    const finish = () => {
+      clearSurfaceStyles();
+      homeSectionTransitioning = false;
+    };
+    const enter = () => {
+      el.homeView.scrollTop = 0;
+      for (const surface of surfaces) surface.style.transition = 'none';
+      setSurfaceTransform(-direction * width, 0);
+      void el.topicsDirectory.offsetWidth; // નવી યાદીને પ્રવેશ-સ્થાન પર મૂકીને પછી એનિમેટ કરો
+      animateSurfaces(0, 1, 300, finish);
+    };
+
+    if (reducedMotion.matches) {
+      setActiveSection(target, false, () => {
+        el.homeView.scrollTop = 0;
+        finish();
+      }, true);
+      return true;
+    }
+
+    const progress = Math.min(Math.abs(currentDx) / width, 1);
+    const outDuration = Math.max(150, Math.round(230 * (1 - progress * 0.55)));
+    animateSurfaces(direction * width, 0, outDuration, () =>
+      setActiveSection(target, false, enter, true)
+    );
+    return true;
+  };
+
+  // નીચેના ટેબ પર ટેપ કરો ત્યારે પણ એ જ સ્મૂધ એનિમેશન (ફક્ત મેઇન ટેબ પર).
+  animateHomeSectionSwitch = (target) => {
+    if (!isMainTab() || target === state.activeSection) return false;
+    return switchToSection(target, target === 'shastra' ? -1 : 1);
+  };
 
   el.homeView.addEventListener(
     'click',
@@ -3519,29 +3643,126 @@ function setupHomeSectionSwipe() {
   el.homeView.addEventListener(
     'touchstart',
     (e) => {
-      if (e.touches.length !== 1 || e.target.closest?.('input, textarea, select')) {
+      if (e.touches.length !== 1) {
+        if (!homeSectionTransitioning) resetSurfaceIfNeeded();
         tracking = false;
+        mode = null;
         return;
       }
-      startX = e.touches[0].clientX;
+      if (
+        homeSectionTransitioning ||
+        !isMainTab() ||
+        e.target.closest?.('input, textarea, select, .home-bottom-bar')
+      ) {
+        tracking = false;
+        mode = null;
+        return;
+      }
+      surfaceAnimationId++; // અગાઉનું spring-back એનિમેશન રદ કરો
+      startX = lastX = e.touches[0].clientX;
       startY = e.touches[0].clientY;
+      lastTime = performance.now();
+      velocity = 0;
+      currentDx = 0;
+      mode = null;
       tracking = true;
     },
     { passive: true }
   );
 
   el.homeView.addEventListener(
+    'touchmove',
+    (e) => {
+      if (!tracking || e.touches.length !== 1) return;
+      const touch = e.touches[0];
+      const dx = touch.clientX - startX;
+      const dy = touch.clientY - startY;
+      const now = performance.now();
+      if (now > lastTime) {
+        velocity = (touch.clientX - lastX) / (now - lastTime);
+        lastX = touch.clientX;
+        lastTime = now;
+      }
+
+      if (mode === null) {
+        if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+        if (Math.abs(dy) > Math.abs(dx) * 1.15) {
+          mode = 'vertical';
+          tracking = false;
+          resetSurfaceIfNeeded();
+          return;
+        }
+        if (Math.abs(dx) <= Math.abs(dy) * 1.15) return;
+        mode = 'horizontal';
+        el.homeView.classList.add('section-swipe-active');
+        for (const surface of surfaces) surface.style.transition = 'none';
+      }
+      if (mode !== 'horizontal') return;
+
+      e.preventDefault(); // ઊભું સ્ક્રોલ સ્વાઇપ સાથે અથડાય નહીં
+      if (!isMainTab()) {
+        tracking = false;
+        mode = null;
+        springBack();
+        return;
+      }
+      currentDx = dx;
+      if (reducedMotion.matches) return;
+      const width = viewWidth();
+      // જે દિશામાં ટેબ બદલાવાનો નથી ત્યાં રબર-બેન્ડ જેવો પ્રતિકાર
+      const resisted = canSwitch(dx) ? dx : dx * 0.28;
+      const capped = Math.max(-width, Math.min(width, resisted));
+      const progress = Math.min(Math.abs(capped) / width, 1);
+      setSurfaceTransform(capped, 1 - progress * 0.18);
+    },
+    { passive: false }
+  );
+
+  const endSwipe = (finalDx) => {
+    const wasHorizontal = mode === 'horizontal';
+    tracking = false;
+    mode = null;
+    if (!wasHorizontal) {
+      resetSurfaceIfNeeded();
+      return;
+    }
+    suppressClickUntil = Date.now() + 500;
+    const width = viewWidth();
+    const distanceThreshold = Math.min(84, Math.max(56, width * 0.18));
+    const flick =
+      Math.abs(finalDx) > 28 &&
+      Math.abs(velocity) > 0.45 &&
+      Math.sign(velocity) === Math.sign(finalDx);
+    currentDx = finalDx;
+    const switched =
+      isMainTab() &&
+      canSwitch(finalDx) &&
+      (Math.abs(finalDx) >= distanceThreshold || flick) &&
+      switchToSection(targetForDx(finalDx), finalDx < 0 ? -1 : 1);
+    if (!switched) springBack();
+    currentDx = 0;
+    velocity = 0;
+  };
+
+  el.homeView.addEventListener(
     'touchend',
     (e) => {
-      if (!tracking || e.changedTouches.length !== 1) return;
+      if (!tracking) return;
+      const finalDx =
+        e.changedTouches.length === 1 ? e.changedTouches[0].clientX - startX : currentDx;
+      endSwipe(finalDx);
+    },
+    { passive: true }
+  );
+
+  el.homeView.addEventListener(
+    'touchcancel',
+    () => {
+      if (!homeSectionTransitioning) resetSurfaceIfNeeded();
       tracking = false;
-      const dx = e.changedTouches[0].clientX - startX;
-      const dy = e.changedTouches[0].clientY - startY;
-      if (Math.abs(dx) <= 70 || Math.abs(dx) <= Math.abs(dy) * 1.6) return;
-      const target = dx < 0 ? 'shastra' : 'vishay';
-      if (target === state.activeSection) return;
-      suppressClickUntil = Date.now() + 500;
-      setActiveSection(target);
+      mode = null;
+      currentDx = 0;
+      velocity = 0;
     },
     { passive: true }
   );
@@ -4027,8 +4248,12 @@ async function init() {
 
   await loadUserData();
 
-  el.tabVishay.addEventListener('click', () => setActiveSection('vishay'));
-  el.tabShastra.addEventListener('click', () => setActiveSection('shastra'));
+  el.tabVishay.addEventListener('click', () => {
+    if (!animateHomeSectionSwitch?.('vishay')) setActiveSection('vishay');
+  });
+  el.tabShastra.addEventListener('click', () => {
+    if (!animateHomeSectionSwitch?.('shastra')) setActiveSection('shastra');
+  });
 
   let searchTimer = null;
   el.searchInput.addEventListener('input', () => {

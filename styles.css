@@ -426,9 +426,20 @@ textarea {
    ========================================================= */
 .home-view {
   flex: 1;
+  overflow-x: hidden;
   overflow-y: auto;
+  overscroll-behavior-x: none;
   overscroll-behavior-y: contain;
+  touch-action: pan-y pinch-zoom;
   padding: 16px 18px 48px;
+}
+
+/* મેઇન ટેબ સ્વાઇપ: યાદી આંગળી સાથે સરકે, નીચેનો ટેબ-બાર સ્થિર રહે */
+.home-view.section-swipe-active .home-controls,
+.home-view.section-swipe-active .topics-directory {
+  will-change: transform, opacity;
+  backface-visibility: hidden;
+  pointer-events: none;
 }
 
 .home-controls {
