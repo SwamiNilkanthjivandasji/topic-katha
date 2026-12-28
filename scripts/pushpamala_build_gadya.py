@@ -91,6 +91,8 @@ for b in blocks:
 if spec.get('FULL_PROSE'):
     prose = []
     inserts = spec.get('FULL_PROSE_INSERTS', {})
+    for item in inserts.get(0, ()):
+        prose.append(KTXT[item] if isinstance(item, int) else item.strip())
     for index, paragraph in enumerate(spec['FULL_PROSE'].strip().split('\n\n'), 1):
         prose.append(paragraph)
         for item in inserts.get(index, ()):

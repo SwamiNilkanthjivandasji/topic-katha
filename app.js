@@ -455,6 +455,7 @@ function renderMarkdown(mdText, idPrefix = 'sec', lineOffset = 0) {
         closeQuote();
         const prose = renderMarkdown(lines.slice(ln + 1, end).join('\n'), `${idPrefix}-prose`, lineOffset + ln + 1);
         html.push(`<div class="full-prose">${prose.html}</div>`);
+        headings.push(...prose.headings.map((heading) => ({ ...heading, fullProse: true })));
         ln = end;
         continue;
       }
@@ -3258,7 +3259,9 @@ function buildChapterBlock(topic, listIndex) {
 }
 
 function rebuildReaderHeadingsAndToc() {
-  state.currentHeadings = state.loadedChapters.flatMap((ch) => ch.headings);
+  state.currentHeadings = state.loadedChapters.flatMap((ch) =>
+    visibleReaderHeadings(ch.topic, ch.headings)
+  );
   renderTocSheetList();
 }
 
@@ -3314,19 +3317,10 @@ function loadAdjacentChapter(direction) {
   }
 }
 
-function extractMarkdownHeadings(mdText, idPrefix) {
-  const headings = [];
-  for (const rawLine of mdText.replace(/\r\n/g, '\n').split('\n')) {
-    const m = rawLine.trim().match(/^(#{1,3})\s+(.+)$/);
-    if (m) {
-      headings.push({
-        level: m[1].length,
-        text: m[2].trim(),
-        id: `${idPrefix}-${headings.length + 1}`,
-      });
-    }
-  }
-  return headings;
+function visibleReaderHeadings(topic, headings) {
+  const showFullProse = !document.documentElement.classList.contains('show-verse-prose') &&
+    /^:::સંપૂર્ણ ગદ્ય\s*$/m.test(topic.content);
+  return headings.filter((heading) => Boolean(heading.fullProse) === showFullProse);
 }
 
 function renderChapterStrip() {
@@ -3562,16 +3556,15 @@ function renderTocSheetList() {
   el.tocList.innerHTML = '';
 
   let totalHeadings = 0;
+  const loadedHeadings = new Map(state.loadedChapters.map((ch) => [ch.topic.id, ch.headings]));
 
   for (let i = 0; i < chapters.length; i++) {
     const chTopic = chapters[i];
     const titleId = `ch-${i}-title`;
-    const chHeadings =
-      chTopic.format === '.txt' ||
-      (!document.documentElement.classList.contains('show-verse-prose') &&
-        /^:::સંપૂર્ણ ગદ્ય\s*$/m.test(chTopic.content))
-        ? []
-        : extractMarkdownHeadings(chTopic.content, `ch-${i}-sec`);
+    const chHeadings = chTopic.format === '.txt' ? [] : visibleReaderHeadings(
+      chTopic,
+      loadedHeadings.get(chTopic.id) ?? renderMarkdown(chTopic.content, `ch-${i}-sec`).headings
+    );
     totalHeadings += chHeadings.length;
 
     const isCurrentChapter = chTopic.id === state.activeTopicId;
@@ -4242,7 +4235,7 @@ function syncReadingToggle() {
     if (!button) return;
     if (button.classList.contains('reading-mode-btn')) {
       root.classList.toggle('show-verse-prose');
-      renderTocSheetList();
+      rebuildReaderHeadingsAndToc();
       scrollToBlock(state.activeTopicId, 0, false, true);
     } else {
       const on = root.classList.toggle('show-all-verses');
