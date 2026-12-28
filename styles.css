@@ -1300,31 +1300,16 @@ html:not(.show-verse-prose) .article-body > .full-prose {
   flex-direction: column;
 }
 
-.toc-chapter-row {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-}
-
-.toc-chapter-toggle {
+.toc-chapter-arrow {
   flex-shrink: 0;
-  width: 28px;
-  height: 28px;
-  border: none;
-  background: transparent;
-  color: var(--ink-muted);
-  border-radius: 6px;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 0.8rem;
-  transition: background 0.15s ease, color 0.15s ease;
+  margin-inline-start: auto;
+  color: var(--accent);
+  font-size: 1.2rem;
+  line-height: 1;
 }
 
-.toc-chapter-toggle:hover {
-  background: var(--bg-hover);
-  color: var(--ink-primary);
+.toc-item-btn[aria-expanded="true"] .toc-chapter-arrow {
+  transform: rotate(90deg);
 }
 
 .toc-sublist {
@@ -1334,6 +1319,10 @@ html:not(.show-verse-prose) .article-body > .full-prose {
   display: flex;
   flex-direction: column;
   gap: 1px;
+}
+
+.toc-sublist[hidden] {
+  display: none;
 }
 
 .toc-item-btn {

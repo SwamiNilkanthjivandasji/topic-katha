@@ -3573,44 +3573,38 @@ function renderTocSheetList() {
       const groupLi = document.createElement('li');
       groupLi.className = 'toc-chapter-group';
 
-      const row = document.createElement('div');
-      row.className = 'toc-chapter-row';
-
       const chBtn = document.createElement('button');
       chBtn.type = 'button';
       chBtn.className = `toc-item-btn level-1${isCurrentChapter ? ' active' : ''}`;
       chBtn.dataset.headingId = titleId;
       chBtn.dataset.topicId = chTopic.id;
       chBtn.innerHTML = `<span class="toc-item-bullet">🪷</span><span>${escapeHtml(chTopic.title)}</span>`;
-      chBtn.addEventListener('click', () => {
-        closeTocSheet();
-        navigateToChapter(chTopic.id, titleId);
-      });
-      row.appendChild(chBtn);
+      groupLi.appendChild(chBtn);
 
       let subUl = null;
       if (chHeadings.length > 0) {
         subUl = document.createElement('ul');
+        subUl.id = `toc-ch-${i}-sections`;
         subUl.className = 'toc-sublist';
         subUl.hidden = !isCurrentChapter;
 
-        const toggleBtn = document.createElement('button');
-        toggleBtn.type = 'button';
-        toggleBtn.className = 'toc-chapter-toggle';
-        toggleBtn.setAttribute('aria-expanded', String(isCurrentChapter));
-        toggleBtn.setAttribute('aria-label', `${chTopic.title} ના મુદ્દા`);
-        toggleBtn.textContent = isCurrentChapter ? '▾' : '▸';
-        toggleBtn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          const willOpen = subUl.hidden;
-          subUl.hidden = !willOpen;
-          toggleBtn.textContent = willOpen ? '▾' : '▸';
-          toggleBtn.setAttribute('aria-expanded', String(willOpen));
+        const arrow = document.createElement('span');
+        arrow.className = 'toc-chapter-arrow';
+        arrow.setAttribute('aria-hidden', 'true');
+        arrow.textContent = '▸';
+        chBtn.appendChild(arrow);
+        chBtn.setAttribute('aria-controls', subUl.id);
+        chBtn.setAttribute('aria-expanded', String(isCurrentChapter));
+        chBtn.addEventListener('click', () => {
+          subUl.hidden = !subUl.hidden;
+          chBtn.setAttribute('aria-expanded', String(!subUl.hidden));
         });
-        row.appendChild(toggleBtn);
+      } else {
+        chBtn.addEventListener('click', () => {
+          closeTocSheet();
+          navigateToChapter(chTopic.id, titleId);
+        });
       }
-
-      groupLi.appendChild(row);
 
       if (subUl) {
         for (const h of chHeadings) {
