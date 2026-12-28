@@ -1364,8 +1364,27 @@ function homeNavState() {
 }
 
 function updateHomeBackBtn() {
-  const show = state.currentFolderPath.length > 0 || state.activeSection === 'shastra';
+  const inFolder = state.currentFolderPath.length > 0;
+  const show = inFolder || state.activeSection === 'shastra';
   el.homeBackBtn.hidden = !show;
+  if (!show) return;
+
+  let label;
+  let ariaLabel;
+  if (inFolder && state.activeSection === 'shastra' && state.currentFolderPath.length === 1) {
+    // શાસ્ત્રની અનુક્રમણિકામાંથી શાસ્ત્રોની યાદી પર પાછા
+    label = '← શાસ્ત્ર યાદી';
+    ariaLabel = 'શાસ્ત્ર યાદી પર પાછા જાઓ';
+  } else if (inFolder) {
+    label = '← પાછા';
+    ariaLabel = 'પાછલી યાદી પર જાઓ';
+  } else {
+    label = '← વિષયવાર';
+    ariaLabel = 'વિષયવાર કથા પર પાછા જાઓ';
+  }
+  el.homeBackBtn.textContent = label;
+  el.homeBackBtn.title = ariaLabel;
+  el.homeBackBtn.setAttribute('aria-label', ariaLabel);
 }
 
 /** Home-screen back: pop one folder level, or shastra root → vishay root. */
@@ -1684,6 +1703,7 @@ function renderTopicsDirectory() {
   const isFlatSearch = Boolean(q || state.onlyBookmarks);
 
   el.topicsDirectory.innerHTML = '';
+  updateHomeBackBtn();
 
   if (isFlatSearch) {
     const jumps = q ? findQuickJumps(q) : [];
