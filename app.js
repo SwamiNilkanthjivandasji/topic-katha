@@ -378,6 +378,36 @@ function renderCallout(type, title, bodyLines, srcAttr) {
   return `<div class="callout ${c.cls}"${srcAttr}>${head}${inner}</div>`;
 }
 
+function legacyProseHeadings(verseLines, proseLines) {
+  const verseKey = (line) => line.trim().match(/^>\s+.*।।\s*([૦-૯0-9]+)\s*।।\s*\.?$/u)?.[1];
+  const sectionByVerse = new Map();
+  let section;
+  for (const line of verseLines) {
+    const match = line.trim().match(/^###\s+(.+)$/);
+    if (match) section = match[1];
+    const key = verseKey(line);
+    if (key && section && !sectionByVerse.has(key)) sectionByVerse.set(key, section);
+  }
+
+  const headings = new Map();
+  const seen = new Set();
+  let quoteStart = 0;
+  for (const [index, line] of proseLines.entries()) {
+    if (!line.trimStart().startsWith('>')) {
+      quoteStart = index + 1;
+      continue;
+    }
+    const sectionTitle = sectionByVerse.get(verseKey(line));
+    if (sectionTitle && !seen.has(sectionTitle)) {
+      headings.set(quoteStart, sectionTitle);
+      seen.add(sectionTitle);
+      quoteStart = index + 1;
+    }
+  }
+  if (!headings.size) headings.set(0, 'સળંગ ગદ્ય');
+  return headings;
+}
+
 function renderMarkdown(mdText, idPrefix = 'sec', lineOffset = 0) {
   const lines = mdText.replace(/\r\n/g, '\n').split('\n');
   const html = [];
@@ -449,13 +479,28 @@ function renderMarkdown(mdText, idPrefix = 'sec', lineOffset = 0) {
     }
 
     if (line === ':::સંપૂર્ણ ગદ્ય') {
-      const end = lines.indexOf(':::અંત ગદ્ય', ln + 1);
+      const end = lines.findIndex((candidate, index) => index > ln && candidate.trim() === ':::અંત ગદ્ય');
       if (end !== -1) {
         flushParagraph();
         closeList();
         closeQuote();
-        const prose = renderMarkdown(lines.slice(ln + 1, end).join('\n'), `${idPrefix}-prose`, lineOffset + ln + 1);
-        html.push(`<div class="full-prose">${prose.html}</div>`);
+        const proseLines = lines.slice(ln + 1, end);
+        const prose = renderMarkdown(proseLines.join('\n'), `${idPrefix}-prose`, lineOffset + ln + 1);
+        let proseHtml = prose.html;
+        if (!prose.headings.length) {
+          const legacyHeadings = legacyProseHeadings(lines.slice(0, ln), proseLines);
+          for (const [index, title] of legacyHeadings) {
+            const id = `${idPrefix}-prose-legacy-${index}`;
+            const heading = `<h3 id="${id}">${escapeHtml(title)}</h3>`;
+            const sourceLine = index + ln + 1 + lineOffset;
+            const block = new RegExp(`<[a-z0-9]+[^<>]* data-src="${sourceLine}-\\d+"[^<>]*>`, 'i');
+            if (block.test(proseHtml)) proseHtml = proseHtml.replace(block, (target) => heading + target);
+            else if (index === 0) proseHtml = heading + proseHtml;
+            else continue;
+            prose.headings.push({ level: 3, text: title, id });
+          }
+        }
+        html.push(`<div class="full-prose">${proseHtml}</div>`);
         headings.push(...prose.headings.map((heading) => ({ ...heading, fullProse: true })));
         ln = end;
         continue;
@@ -3329,7 +3374,8 @@ function loadAdjacentChapter(direction) {
 
 function visibleReaderHeadings(topic, headings) {
   const showFullProse = !document.documentElement.classList.contains('show-verse-prose') &&
-    /^:::સંપૂર્ણ ગદ્ય\s*$/m.test(topic.content);
+    /^\s*:::સંપૂર્ણ ગદ્ય\s*$/m.test(topic.content) &&
+    /^\s*:::અંત ગદ્ય\s*$/m.test(topic.content);
   return headings.filter((heading) => Boolean(heading.fullProse) === showFullProse);
 }
 
@@ -3769,6 +3815,8 @@ function setupHomeSectionSwipe() {
 }
 
 /* ---------------- Sidebar Drawer: વિષયસૂચિ ---------------- */
+const tocChapterExpansion = new Map();
+
 function renderTocSheetList() {
   const chapters = state.readerChapterList.length > 0
     ? state.readerChapterList
@@ -3807,7 +3855,8 @@ function renderTocSheetList() {
         subUl = document.createElement('ul');
         subUl.id = `toc-ch-${i}-sections`;
         subUl.className = 'toc-sublist';
-        subUl.hidden = !isCurrentChapter;
+        const expanded = tocChapterExpansion.get(chTopic.id) ?? isCurrentChapter;
+        subUl.hidden = !expanded;
 
         const arrow = document.createElement('span');
         arrow.className = 'toc-chapter-arrow';
@@ -3815,10 +3864,12 @@ function renderTocSheetList() {
         arrow.textContent = '▸';
         chBtn.appendChild(arrow);
         chBtn.setAttribute('aria-controls', subUl.id);
-        chBtn.setAttribute('aria-expanded', String(isCurrentChapter));
+        chBtn.setAttribute('aria-expanded', String(expanded));
         chBtn.addEventListener('click', () => {
           subUl.hidden = !subUl.hidden;
-          chBtn.setAttribute('aria-expanded', String(!subUl.hidden));
+          const isExpanded = !subUl.hidden;
+          tocChapterExpansion.set(chTopic.id, isExpanded);
+          chBtn.setAttribute('aria-expanded', String(isExpanded));
         });
       } else {
         chBtn.addEventListener('click', () => {
@@ -3896,7 +3947,9 @@ function openTocSheet() {
   el.tocSheet.classList.add('open');
   el.openTocSheetBtn.setAttribute('aria-expanded', 'true');
 
-  const activeItem = el.tocList.querySelector('.toc-item-btn.active');
+  const activeItem = el.tocList.querySelector('.toc-item-btn.active:not(.toc-sublist[hidden] button)')
+    ?? [...el.tocList.querySelectorAll('.toc-item-btn[data-topic-id]')]
+      .find((button) => button.dataset.topicId === state.activeTopicId);
   if (activeItem) {
     activeItem.scrollIntoView({ block: 'center', behavior: 'auto' });
   }
@@ -3989,11 +4042,13 @@ function setupTocSheetSwipeClose() {
 }
 
 function updateActiveHeadingHighlight() {
-  const scrollTop = el.readerScroll.scrollTop + 140;
-  let activeId = state.currentHeadings[0]?.id || '';
+  const readingEdge = getReaderTopEdge() + 140;
+  const currentChapter = state.loadedChapters.find((ch) => ch.topic.id === state.activeTopicId);
+  let activeId = currentChapter?.titleId || '';
   for (const h of state.currentHeadings) {
+    if (h.topicId !== state.activeTopicId) continue;
     const node = document.getElementById(h.id);
-    if (node && node.offsetTop <= scrollTop) {
+    if (node?.getClientRects().length && node.getBoundingClientRect().top <= readingEdge) {
       activeId = h.id;
     }
   }
@@ -4454,8 +4509,9 @@ function syncReadingToggle() {
     if (!button) return;
     if (button.classList.contains('reading-mode-btn')) {
       root.classList.toggle('show-verse-prose');
-      rebuildReaderHeadingsAndToc();
       scrollToBlock(state.activeTopicId, 0, false, true);
+      rebuildReaderHeadingsAndToc();
+      updateActiveHeadingHighlight();
     } else {
       const on = root.classList.toggle('show-all-verses');
       try {
