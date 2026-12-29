@@ -4504,13 +4504,122 @@ function syncReadingToggle() {
     if (localStorage.getItem(key) === '1') root.classList.add('show-all-verses');
   } catch {}
 
+  const visibleReaderBlocks = (section) =>
+    [...section.querySelectorAll('.article-body [data-b]')].filter(
+      (block) => block.getClientRects().length
+    );
+
+  // કડીનો નંબર (દા.ત. ।।૪૦।।) બંને સ્વરૂપોમાં સરખો હોય છે — એ જ એન્કર છે.
+  const verseMarker = (block) => {
+    if (!block.matches('blockquote')) return null;
+    const text = block.textContent.replace(/\s+/g, ' ').trim();
+    const matches = [...text.matchAll(/(?:।।|॥)\s*([૦-૯०-९0-9]+)\s*(?:।।|॥)/gu)];
+    if (!matches.length) return null;
+    const last = matches[matches.length - 1];
+    if (!/^[.\s*†‡)\]]*$/.test(text.slice(last.index + last[0].length))) return null;
+    const digits = last[1].replace(/[૦-૯०-९]/g, (ch) => {
+      const gujarati = '૦૧૨૩૪૫૬૭૮૯'.indexOf(ch);
+      return gujarati >= 0 ? gujarati : '०१२३४५६७८९'.indexOf(ch);
+    });
+    const verse = Number(digits);
+    return Number.isFinite(verse) ? verse : null;
+  };
+
+  const captureReadingAnchor = () => {
+    const edge = getReaderTopEdge();
+    const anchorLine = edge + Math.min(140, Math.max(48, el.readerScroll.clientHeight * 0.2));
+    const chapter =
+      state.loadedChapters.find((ch) => {
+        const rect = ch.sectionEl.getBoundingClientRect();
+        return rect.top <= anchorLine && rect.bottom > anchorLine;
+      }) || state.loadedChapters.find((ch) => ch.topic.id === state.activeTopicId);
+    if (!chapter) return null;
+
+    const blocks = visibleReaderBlocks(chapter.sectionEl);
+    if (!blocks.length) return null;
+    let anchorIndex = blocks.findIndex((block) => block.getBoundingClientRect().bottom > anchorLine);
+    if (anchorIndex < 0) anchorIndex = blocks.length - 1;
+    const base = {
+      topicId: chapter.topic.id,
+      blockIndex: anchorIndex,
+      blockCount: blocks.length,
+      anchorOffset: blocks[anchorIndex].getBoundingClientRect().top - edge,
+    };
+
+    const markers = blocks
+      .map((block, index) => ({ block, index, verse: verseMarker(block) }))
+      .filter((marker) => marker.verse != null);
+    if (!markers.length || anchorIndex < markers[0].index) return base;
+
+    const marker = [...markers].reverse().find((m) => m.index <= anchorIndex) || markers[0];
+    const markerRect = marker.block.getBoundingClientRect();
+    return {
+      ...base,
+      verse: marker.verse,
+      markerRatio: markers.length > 1 ? markers.indexOf(marker) / (markers.length - 1) : 0,
+      // કડી દેખાતી હોય તો એ જ જગ્યાએ રાખો; તેનું ગદ્ય વાંચતા હોઈએ તો કડી ઉપર લાવો.
+      desiredOffset: markerRect.bottom <= edge ? 8 : Math.max(8, markerRect.top - edge),
+    };
+  };
+
+  const restoreReadingAnchor = (anchor) => {
+    if (!anchor) {
+      scrollToBlock(state.activeTopicId, 0, false, true);
+      return;
+    }
+    const section = getChapterSection(anchor.topicId) || getChapterSection(state.activeTopicId);
+    if (!section) return;
+    const blocks = visibleReaderBlocks(section);
+    if (!blocks.length) return;
+
+    let target = null;
+    let desiredOffset = anchor.desiredOffset ?? 8;
+    if (anchor.verse != null) {
+      const markers = blocks
+        .map((block, index) => ({ block, index, verse: verseMarker(block) }))
+        .filter((marker) => marker.verse != null)
+        .map((marker, index, all) => ({
+          ...marker,
+          ratio: all.length > 1 ? index / (all.length - 1) : 0,
+        }));
+      const exact = markers.filter((marker) => marker.verse === anchor.verse);
+      if (exact.length) {
+        target = exact.reduce(
+          (best, marker) =>
+            Math.abs(marker.ratio - (anchor.markerRatio || 0)) <
+            Math.abs(best.ratio - (anchor.markerRatio || 0))
+              ? marker
+              : best,
+          exact[0]
+        );
+      } else {
+        // એ કડી અલગથી ન હોય તો તેની પહેલાંની કડીનું ગદ્ય જ તેને આવરે છે.
+        target =
+          [...markers].reverse().find((marker) => marker.verse < anchor.verse) || markers[0] || null;
+      }
+    }
+    if (!target) {
+      const ratio = anchor.blockCount > 1 ? anchor.blockIndex / (anchor.blockCount - 1) : 0;
+      target = { block: blocks[Math.round(ratio * (blocks.length - 1))] };
+      desiredOffset = anchor.anchorOffset ?? 8;
+    }
+
+    const prevBehavior = el.readerScroll.style.scrollBehavior;
+    el.readerScroll.style.scrollBehavior = 'auto';
+    el.readerScroll.scrollTop +=
+      target.block.getBoundingClientRect().top - getReaderTopEdge() - desiredOffset;
+    el.readerScroll.style.scrollBehavior = prevBehavior;
+  };
+
   document.addEventListener('click', (event) => {
     const button = event.target.closest('#verseToggleBtn');
     if (!button) return;
     if (button.classList.contains('reading-mode-btn')) {
+      const anchor = captureReadingAnchor();
       root.classList.toggle('show-verse-prose');
-      scrollToBlock(state.activeTopicId, 0, false, true);
       rebuildReaderHeadingsAndToc();
+      restoreReadingAnchor(anchor);
+      syncActiveChapterOnScroll();
       updateActiveHeadingHighlight();
     } else {
       const on = root.classList.toggle('show-all-verses');
