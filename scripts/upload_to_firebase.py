@@ -14,7 +14,7 @@ and writes each Katha document into the `kathas` collection.
 Usage (from inside `e:\\coding\\topic katha`):
   python scripts/upload_to_firebase.py
   python scripts/upload_to_firebase.py --delete-stale    # જૂના ડોક્યુમેન્ટ પૂછ્યા વગર કાઢો
-  python scripts/upload_to_firebase.py --prefer-local    # conflict હોય તો લોકલ ફાઇલ જ રાખો
+  python scripts/upload_to_firebase.py --prefer-local    # આપમેળે મર્જ ન થાય તો લોકલ આવૃત્તિ રાખો
 """
 
 import getpass
@@ -23,7 +23,9 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -44,6 +46,7 @@ ROOT = Path(__file__).resolve().parent.parent
 TOPICS_DIR = ROOT / "topics"
 SHASTRA_DIR = ROOT / "shastra"
 APP_EDITS_DIR = ROOT / "app_edits"
+BASES_DIR = APP_EDITS_DIR / "sync_bases"
 
 # Firestore document limit is 1,048,576 bytes (incl. field names & other fields).
 MAX_DOC_BYTES = 950_000
@@ -72,7 +75,14 @@ def split_frontmatter(text: str):
         if ":" not in line:
             continue
         k, v = line.split(":", 1)
-        meta[k.strip()] = v.strip().strip("\"'")
+        k, v = k.strip(), v.strip()
+        if k == "title" and v.startswith('"'):
+            try:
+                meta[k] = json.loads(v)
+                continue
+            except json.JSONDecodeError:
+                pass
+        meta[k] = v.strip("\"'")
     return yaml_block, meta, body
 
 
@@ -290,13 +300,16 @@ def doc_url(doc_id: str) -> str:
     return f"{BASE_URL}/{urllib.parse.quote(doc_id, safe='')}"
 
 
-def upload_doc(doc_id: str, fields: dict, id_token: str):
+def upload_doc(doc_id: str, fields: dict, id_token: str, previous=None):
     payload = json.dumps(
         {"fields": {k: {"stringValue": str(v)} for k, v in fields.items()}},
         ensure_ascii=False,
     ).encode("utf-8")
+    url = doc_url(doc_id)
+    if previous is not None:
+        url += "?" + urllib.parse.urlencode(previous)
     req = urllib.request.Request(
-        doc_url(doc_id),
+        url,
         data=payload,
         headers={
             "Content-Type": "application/json",
@@ -315,24 +328,26 @@ def get_doc(doc_id: str, id_token: str) -> dict:
     with urllib.request.urlopen(req, timeout=60) as resp:
         data = json.loads(resp.read().decode("utf-8"))
     f = data.get("fields", {})
-    return {k: v.get("stringValue", "") for k, v in f.items()}
+    return {**{k: v.get("stringValue", "") for k, v in f.items()}, "updateTime": data["updateTime"]}
 
 
-def delete_doc(doc_id: str, id_token: str):
+def delete_doc(doc_id: str, id_token: str, update_time: str):
+    query = urllib.parse.urlencode({"currentDocument.updateTime": update_time})
     req = urllib.request.Request(
-        doc_url(doc_id), headers={"Authorization": f"Bearer {id_token}"}, method="DELETE"
+        f"{doc_url(doc_id)}?{query}", headers={"Authorization": f"Bearer {id_token}"}, method="DELETE"
     )
     with urllib.request.urlopen(req, timeout=30) as resp:
         return resp.status
 
 
 def fetch_existing_docs(id_token: str) -> dict:
-    """Fetch {doc_id: {updatedAt, title, folderPath, baseHash}} from Firestore."""
+    """List Firestore versions without downloading their bodies."""
     existing = {}
+    field_paths = ("updatedAt", "title", "folderPath", "baseHash", "part")
     page_token = ""
     while True:
         params = ["pageSize=300"] + [
-            f"mask.fieldPaths={f}" for f in ("updatedAt", "title", "folderPath", "baseHash")
+            f"mask.fieldPaths={f}" for f in field_paths
         ]
         if page_token:
             params.append(f"pageToken={urllib.parse.quote(page_token)}")
@@ -348,9 +363,10 @@ def fetch_existing_docs(id_token: str) -> dict:
             fields = doc.get("fields", {})
             existing[doc_id] = {
                 k: fields.get(k, {}).get("stringValue", "")
-                for k in ("updatedAt", "title", "folderPath", "baseHash")
+                for k in field_paths
             }
             existing[doc_id]["title"] = existing[doc_id]["title"] or doc_id
+            existing[doc_id]["updateTime"] = doc["updateTime"]
         page_token = data.get("nextPageToken", "")
         if not page_token:
             break
@@ -367,15 +383,114 @@ def rebuild_raw(entry, new_body: str, new_title):
     """Rebuild file text with the new body, keeping/updating frontmatter."""
     fm = entry["fm_block"]
     if new_title and new_title != entry["title"]:
+        title_line = "title: " + json.dumps(new_title, ensure_ascii=False)
         if fm is None:
-            fm = f'title: "{new_title}"'
+            fm = title_line
         elif re.search(r"(?m)^title\s*:", fm):
-            fm = re.sub(r"(?m)^title\s*:.*$", f'title: "{new_title}"', fm)
+            fm = re.sub(r"(?m)^title\s*:.*$", lambda _: title_line, fm)
         else:
-            fm = f'title: "{new_title}"\n{fm}'
+            fm = f"{title_line}\n{fm}"
     if not new_body.endswith("\n"):
         new_body += "\n"
     return (f"---\n{fm}\n---\n" if fm is not None else "") + new_body
+
+
+def write_atomic(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as handle:
+        temp = Path(handle.name)
+    try:
+        temp.write_text(text, encoding="utf-8", newline="\n")
+        temp.replace(path)
+    finally:
+        temp.unlink(missing_ok=True)
+
+
+def remember_base(entry):
+    path = BASES_DIR / f"{entry['file_hash']}.md"
+    if not path.exists():
+        write_atomic(path, entry["raw"])
+
+
+def find_base(entry, expected_hash):
+    if entry["file_hash"] == expected_hash:
+        return entry["raw"]
+    if not re.fullmatch(r"[a-f0-9]{12}", expected_hash):
+        return None
+    rel = entry["path"].relative_to(ROOT)
+    paths = [BASES_DIR / f"{expected_hash}.md"]
+    paths.extend(stamp / rel for stamp in (APP_EDITS_DIR / "backup").glob("*"))
+    for path in paths:
+        if path.is_file():
+            raw = path.read_text(encoding="utf-8")
+            if hashlib.sha256(raw.encode("utf-8")).hexdigest()[:12] == expected_hash:
+                return raw
+    return None
+
+
+def merge_value(local, base, remote):
+    if local == base:
+        return remote
+    if remote == base or local == remote:
+        return local
+    return None
+
+
+def merge_body(local, base, remote):
+    merged = merge_value(local, base, remote)
+    if merged is not None:
+        return merged
+    with tempfile.TemporaryDirectory() as directory:
+        paths = [Path(directory) / name for name in ("local", "base", "app")]
+        for path, contents in zip(paths, (local, base, remote)):
+            path.write_text(contents, encoding="utf-8", newline="\n")
+        try:
+            result = subprocess.run(
+                ["git", "merge-file", "-p", *map(str, paths)],
+                capture_output=True, check=False,
+            )
+        except FileNotFoundError:
+            return None
+        return result.stdout.decode("utf-8") if result.returncode == 0 else None
+
+
+def merge_app_edits(entry, items):
+    hashes = {remote.get("baseHash", "") for _, remote in items}
+    if len(hashes) != 1:
+        return None
+    base_raw = find_base(entry, next(iter(hashes)))
+    if base_raw is None:
+        return None
+    _, base_meta, base_body = split_frontmatter(base_raw)
+    base_title = base_meta.get("title") or next(
+        (line.strip("# ").strip() for line in base_body.splitlines() if line.strip()),
+        entry["path"].stem,
+    )
+    baseline = {
+        doc["doc_id"]: doc for doc in build_docs(
+            {**entry, "raw": base_raw, "body": base_body, "title": base_title}
+        )
+    }
+    parts = split_body(base_body)
+    remote_title = base_title
+    for doc, remote in items:
+        original = baseline.get(doc["doc_id"])
+        if original is None or remote.get("part", "") != original["fields"]["part"]:
+            return None
+        index = original["part_index"]
+        content = remote["content"]
+        if index < len(parts) - 1 and content and not content.endswith("\n"):
+            content += "\n\n"
+        parts[index] = content
+        if len(parts) == 1:
+            remote_title = remote.get("title") or base_title
+        elif remote.get("title") != original["fields"]["title"]:
+            return None
+    title = merge_value(entry["title"], base_title, remote_title)
+    body = merge_body(entry["body"], base_body, "".join(parts))
+    if title is not None and body is not None:
+        return rebuild_raw(entry, body, title)
+    return None
 
 
 def pull_app_edits(existing, docs, id_token, prefer_local):
@@ -389,72 +504,81 @@ def pull_app_edits(existing, docs, id_token, prefer_local):
 
     print(f"\nએપમાં સુધારેલી {len(edited_ids)} કથા મળી — લોકલ ફાઇલમાં લાવી રહ્યા છીએ...")
     by_id = {d["doc_id"]: d for d in docs}
-    stamp = time.strftime("%Y%m%d-%H%M%S")
+    entries = {d["entry"]["path"]: d["entry"] for d in docs}
+    stamp = f"{time.strftime('%Y%m%d-%H%M%S')}-{time.time_ns() % 1_000_000_000:09d}"
     backup_root = APP_EDITS_DIR / "backup" / stamp
     conflict_root = APP_EDITS_DIR / "conflict" / stamp
     skip_upload = set()
+    blocked_files = set()
 
     # group edited docs by their source file
     groups = {}
     for doc_id in edited_ids:
+        local = by_id.get(doc_id)
+        info = existing[doc_id]
+        if local is None and (part := re.fullmatch(r"([2-9]|[1-9][0-9]+)/([0-9]+)", info["part"])):
+            index, count = map(int, part.groups())
+            for entry in entries.values():
+                if base_doc_id(f"{entry['rel_key']}#part{index}") == doc_id:
+                    local = {"doc_id": doc_id, "entry": entry, "part_index": index - 1, "part_count": count}
+                    break
         try:
             remote = get_doc(doc_id, id_token)
+            if remote["updateTime"] != info["updateTime"]:
+                raise ValueError("સિંક શરૂ થયા પછી Firebaseમાં સુધારો થયો છે. ફરી અપલોડ ચલાવો.")
         except Exception as exc:  # noqa: BLE001
             print(f"  ! {doc_id} વાંચી શકાયું નહીં: {exc} — આ વખતે અપલોડ નહીં કરીએ")
             skip_upload.add(doc_id)
+            if local:
+                blocked_files.add(local["entry"]["path"])
             continue
-        local = by_id.get(doc_id)
         if not local:
             # File removed/renamed locally — keep the app version safely.
-            conflict_root.mkdir(parents=True, exist_ok=True)
-            out = conflict_root / f"{safe_name(remote.get('title', doc_id))}.md"
-            out.write_text(remote.get("content", ""), encoding="utf-8")
+            title = remote.get("title", doc_id)
+            out = conflict_root / f"{safe_name(title)} ({doc_id}).md"
+            write_atomic(out, rebuild_raw({"fm_block": None, "title": ""}, remote["content"], title))
+            skip_upload.add(doc_id)
             print(f"  ! લોકલ ફાઇલ નથી, એપ સુધારો સેવ કર્યો: {out.relative_to(ROOT)}")
             continue
         groups.setdefault(id(local["entry"]), (local["entry"], []))[1].append((local, remote))
 
     for entry, items in groups.values():
         rel = entry["path"].relative_to(ROOT)
-        base_hashes = {r.get("baseHash", "") for _, r in items} - {""}
-        local_changed = bool(base_hashes) and entry["file_hash"] not in base_hashes
-
-        if local_changed and not prefer_local:
-            conflict_root.mkdir(parents=True, exist_ok=True)
+        if entry["path"] in blocked_files:
+            continue
+        new_raw = merge_app_edits(entry, items)
+        if new_raw is None and not prefer_local:
+            blocked_files.add(entry["path"])
             for d, r in items:
                 suffix = f" - ભાગ {d['part_index'] + 1}" if d["part_count"] > 1 else ""
-                out = conflict_root / f"{safe_name(entry['path'].stem)}{suffix} (એપ સુધારો).md"
-                out.write_text(r.get("content", ""), encoding="utf-8")
+                out = conflict_root / rel.parent / f"{safe_name(rel.stem)}{suffix} (એપ સુધારો).md"
+                write_atomic(out, rebuild_raw({"fm_block": None, "title": ""}, r["content"], r.get("title")))
                 skip_upload.add(d["doc_id"])
             print(
                 f"  ⚠ CONFLICT: {rel}\n"
-                f"     આ ફાઇલ કમ્પ્યુટર પર પણ બદલાઈ છે અને એપમાં પણ. એપનો સુધારો અહીં સેવ કર્યો:\n"
+                f"     સમાન લખાણ બંને તરફ બદલાયું છે અથવા મૂળ આવૃત્તિ મળી નથી. એપનો સુધારો અહીં સેવ કર્યો:\n"
                 f"     {conflict_root.relative_to(ROOT)}\n"
                 f"     બંને ભેળવીને લોકલ ફાઇલ સુધારો, પછી `--prefer-local` સાથે ફરી ચલાવો."
             )
             continue
-        if local_changed and prefer_local:
+        if new_raw is None:
             print(f"  ↷ --prefer-local: એપનો સુધારો અવગણ્યો, લોકલ રાખી: {rel}")
             continue
 
-        # Safe: local file unchanged since upload → apply app edits locally.
+        if entry["path"].read_text(encoding="utf-8") != entry["raw"]:
+            blocked_files.add(entry["path"])
+            print(f"  ! મર્જ દરમિયાન લોકલ ફાઇલ બદલાઈ: {rel}. ફરી અપલોડ ચલાવો.")
+            continue
+        if new_raw == entry["raw"]:
+            continue
         backup = backup_root / rel
         backup.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(entry["path"], backup)
 
-        parts = split_body(entry["body"])
-        new_title = None
-        for d, r in items:
-            parts[d["part_index"]] = r.get("content", "")
-            if d["part_count"] == 1:
-                new_title = r.get("title") or None
-        # make sure parts still join cleanly
-        for i in range(len(parts) - 1):
-            if parts[i] and not parts[i].endswith("\n"):
-                parts[i] += "\n\n"
-        new_raw = rebuild_raw(entry, "".join(parts), new_title)
-        entry["path"].write_text(new_raw, encoding="utf-8", newline="\n")
-        print(f"  ✓ એપનો સુધારો લોકલ ફાઇલમાં લાવ્યા: {rel}  (બેકઅપ: {backup.relative_to(ROOT)})")
+        write_atomic(entry["path"], new_raw)
+        print(f"  ✓ એપ અને લોકલ લખાણ મર્જ કર્યું: {rel}  (બેકઅપ: {backup.relative_to(ROOT)})")
 
+    skip_upload.update(d["doc_id"] for d in docs if d["entry"]["path"] in blocked_files)
     return skip_upload
 
 
@@ -483,7 +607,14 @@ def main():
     print("Checking existing files in Firebase...")
     existing = fetch_existing_docs(id_token)
 
+    # Keep the old shared revision before pull_app_edits can replace the file.
+    shared_hashes = {info["baseHash"] for info in existing.values()}
+    for entry in entries:
+        if entry["file_hash"] in shared_hashes:
+            remember_base(entry)
+
     skip_upload = pull_app_edits(existing, docs, id_token, prefer_local)
+    blocked_paths = {d["entry"]["path"] for d in docs if d["doc_id"] in skip_upload}
     if any(info["updatedAt"].startswith("edit-") for info in existing.values()):
         entries, docs = collect_all()  # re-read files that were just updated
 
@@ -492,6 +623,7 @@ def main():
         d
         for d in docs
         if d["doc_id"] not in skip_upload
+        and d["entry"]["path"] not in blocked_paths
         and (
             existing.get(d["doc_id"], {}).get("updatedAt") != d["fields"]["updatedAt"]
             or not existing.get(d["doc_id"], {}).get("baseHash")
@@ -504,12 +636,20 @@ def main():
         f"| Old/Removed in Firebase: {len(stale_ids)}"
     )
 
+    failed = 0
     if to_upload:
-        success = failed = 0
+        success = 0
+        for entry in {d["entry"]["path"]: d["entry"] for d in to_upload}.values():
+            remember_base(entry)
 
         def worker(d):
             try:
-                upload_doc(d["doc_id"], d["fields"], id_token)
+                old = existing.get(d["doc_id"])
+                condition = (
+                    {"currentDocument.updateTime": old["updateTime"]}
+                    if old else {"currentDocument.exists": "false"}
+                )
+                upload_doc(d["doc_id"], d["fields"], id_token, condition)
                 return True, d["label"], ""
             except urllib.error.HTTPError as exc:
                 return False, d["label"], f"{exc} {exc.read().decode('utf-8', 'replace')[:200]}"
@@ -528,13 +668,13 @@ def main():
                     print(f"[{idx}/{len(to_upload)}] FAILED {label}: {err}")
 
         print(f"\nUploaded {success}/{len(to_upload)} docs (skipped: {skipped}, failed: {failed}).")
-    else:
+    elif not skip_upload:
         print("All local files are already up-to-date in Firebase!")
 
     if skip_upload:
         print(f"\n⚠ {len(skip_upload)} ડોક્યુમેન્ટ conflict ને કારણે અપલોડ નથી કર્યા (ઉપર જુઓ).")
 
-    if stale_ids:
+    if stale_ids and not (skip_upload or failed):
         print(f"\nFound {len(stale_ids)} old document(s) in Firebase that are no longer in local folders:")
         for doc_id in stale_ids:
             info = existing[doc_id]
@@ -550,12 +690,14 @@ def main():
             deleted = 0
             for doc_id in stale_ids:
                 try:
-                    delete_doc(doc_id, id_token)
+                    delete_doc(doc_id, id_token, existing[doc_id]["updateTime"])
                     deleted += 1
                     print(f"Deleted: {existing[doc_id]['title']} ({doc_id})")
                 except Exception as exc:  # noqa: BLE001
+                    failed += 1
                     print(f"FAILED delete {doc_id}: {exc}")
             print(f"Deleted {deleted}/{len(stale_ids)} old documents.")
+    return 1 if failed or skip_upload else 0
 
 
 if __name__ == "__main__":
